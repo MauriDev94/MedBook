@@ -4,8 +4,11 @@ import datetime
 import logging
 from dataclasses import dataclass
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from apps.appointments.models import TimeSlot
 from apps.doctors.demo import DEMO_DOCTORS, DemoDoctor
@@ -16,6 +19,11 @@ from apps.users.models import Role, User
 BOOKING_WEEKS_AHEAD = 4
 
 audit_logger = logging.getLogger("medbook.audit")
+
+SCHEDULE_ENDS_BEFORE_START_MESSAGE = _("The schedule must end after it starts.")
+SCHEDULE_OVERLAP_MESSAGE = _(
+    "It overlaps your schedule from %(start)s to %(end)s on the same day."
+)
 
 
 def get_available_slots(doctor, days_ahead: int = 7):
@@ -138,6 +146,67 @@ def get_available_slots_week(doctor, week: int = 0) -> SlotWeek:
     for slot in slots:
         days.setdefault(timezone.localdate(slot.start_datetime), []).append(slot)
     return SlotWeek(index=week, start=start, days=list(days.items()))
+
+
+def validate_schedule(
+    doctor: Doctor,
+    day_of_week: int,
+    start_time: datetime.time,
+    end_time: datetime.time,
+) -> None:
+    """Check a new schedule against the rules of ADR 0005 (Paso 42).
+
+    It must end after it starts and must not overlap another active schedule
+    of the same doctor on the same day; touching one (13:00–15:00 after
+    09:00–13:00) is fine. Raises a ValidationError keyed by field.
+    """
+    if start_time >= end_time:
+        raise ValidationError(
+            {
+                "end_time": ValidationError(
+                    SCHEDULE_ENDS_BEFORE_START_MESSAGE, code="invalid"
+                )
+            }
+        )
+    overlap = (
+        Schedule.objects.filter(doctor=doctor, day_of_week=day_of_week, is_active=True)
+        .filter(Q(start_time__lt=end_time) & Q(end_time__gt=start_time))
+        .order_by("start_time")
+        .first()
+    )
+    if overlap is not None:
+        raise ValidationError(
+            {
+                "start_time": ValidationError(
+                    SCHEDULE_OVERLAP_MESSAGE,
+                    code="overlap",
+                    params={
+                        "start": f"{overlap.start_time:%H:%M}",
+                        "end": f"{overlap.end_time:%H:%M}",
+                    },
+                )
+            }
+        )
+
+
+@transaction.atomic
+def create_schedule(
+    doctor: Doctor,
+    day_of_week: int,
+    start_time: datetime.time,
+    end_time: datetime.time,
+) -> Schedule:
+    """Validate and create an active schedule; its signal generates the slots.
+
+    The API calls it, and the doctor panel will (Paso 47).
+    """
+    validate_schedule(doctor, day_of_week, start_time, end_time)
+    return Schedule.objects.create(
+        doctor=doctor,
+        day_of_week=day_of_week,
+        start_time=start_time,
+        end_time=end_time,
+    )
 
 
 @transaction.atomic

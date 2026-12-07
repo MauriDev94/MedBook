@@ -315,6 +315,10 @@ def generate_slots_for_schedule(schedule, days_ahead: int = 7) -> list[TimeSlot]
         return []
 
     duration = datetime.timedelta(minutes=schedule.doctor.consultation_duration)
+    if duration <= datetime.timedelta(0):
+        # The walk below would never advance (Paso 42). The database refuses
+        # durations under 5 minutes now; this guards an unsaved instance.
+        return []
     today = timezone.localdate()
     slots_to_create = []
 

@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MedBook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-27 02:40-0300\n"
+"POT-Creation-Date: 2026-12-07 05:41-0300\n"
 "PO-Revision-Date: 2026-10-23 02:20-0300\n"
 "Last-Translator: \n"
 "Language-Team: Spanish\n"
@@ -66,6 +66,13 @@ msgstr "Dr."
 msgctxt "female doctor title"
 msgid "Dr."
 msgstr "Dra."
+
+msgid "The schedule must end after it starts."
+msgstr "El horario debe terminar después de empezar."
+
+#, python-format
+msgid "It overlaps your schedule from %(start)s to %(end)s on the same day."
+msgstr "Se superpone con tu horario de %(start)s a %(end)s del mismo día."
 
 msgid "Booking received — MedBook"
 msgstr "Recibimos tu reserva — MedBook"

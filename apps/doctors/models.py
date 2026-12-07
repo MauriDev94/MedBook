@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils.translation import gettext, gettext_noop, pgettext_lazy
 
@@ -39,6 +40,11 @@ class Specialty(BaseModel):
         return gettext(self.name)
 
 
+# Shortest consultation, in minutes (Paso 42). With 0 or less, slot
+# generation never advanced and hung the boot.
+MIN_CONSULTATION_MINUTES = 5
+
+
 class Doctor(BaseModel):
     """Medical doctor linked to a User with role='doctor'."""
 
@@ -61,13 +67,21 @@ class Doctor(BaseModel):
     )
     bio = models.TextField(blank=True)
     consultation_duration = models.IntegerField(
-        help_text="Duration in minutes", default=30
+        help_text="Duration in minutes",
+        default=30,
+        validators=[MinValueValidator(MIN_CONSULTATION_MINUTES)],
     )
     specialties = models.ManyToManyField(Specialty, related_name="doctors", blank=True)
 
     class Meta:
         verbose_name = "Doctor"
         verbose_name_plural = "Doctors"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(consultation_duration__gte=MIN_CONSULTATION_MINUTES),
+                name="consultation_duration_at_least_5",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.get_title_display()} {get_display_name(self.user)}"
@@ -102,9 +116,13 @@ class Schedule(BaseModel):
         verbose_name_plural = "Schedules"
         ordering = ["doctor", "day_of_week", "start_time"]
         constraints = [
+            # Only active schedules (Paso 42): a deactivated one must not
+            # stop the doctor from creating another that starts at the same
+            # time. doctors.services.validate_schedule also rejects overlaps.
             models.UniqueConstraint(
                 fields=["doctor", "day_of_week", "start_time"],
-                name="unique_schedule_per_doctor_day_time",
+                condition=models.Q(is_active=True),
+                name="unique_active_schedule_per_doctor_day_time",
             )
         ]
 
