@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from apps.core.utils import get_display_name
 from apps.doctors.models import Doctor, Schedule, Specialty
+from apps.doctors.services import validate_schedule
 
 
 class SpecialtySerializer(serializers.ModelSerializer):
@@ -81,7 +82,7 @@ class ScheduleSerializer(serializers.ModelSerializer):
 
 
 class ScheduleCreateSerializer(serializers.ModelSerializer):
-    """Write serializer — used for create and update.
+    """Write serializer — used for create (schedules are never edited).
 
     Doctor is excluded: it is assigned automatically from request.user
     in perform_create(), so it cannot be overridden via the API body.
@@ -97,10 +98,12 @@ class ScheduleCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "is_active"]
 
     def validate(self, data):
-        start = data.get("start_time") or getattr(self.instance, "start_time", None)
-        end = data.get("end_time") or getattr(self.instance, "end_time", None)
-        if start is not None and end is not None and start >= end:
-            raise serializers.ValidationError(
-                {"end_time": "end_time must be after start_time."}
-            )
+        # The doctor comes from the view's context, never from request.user.
+        # Raises Django's ValidationError, which DRF keys by field.
+        validate_schedule(
+            self.context["doctor"],
+            data["day_of_week"],
+            data["start_time"],
+            data["end_time"],
+        )
         return data

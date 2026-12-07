@@ -14,6 +14,7 @@ from rest_framework.response import Response
 
 from apps.appointments.serializers import TimeSlotSerializer
 from apps.core.permissions import IsDoctor
+from apps.core.roles import is_admin, is_doctor
 from apps.doctors.filters import DoctorFilter, ScheduleFilter
 from apps.doctors.models import Schedule, Specialty
 from apps.doctors.serializers import (
@@ -24,11 +25,11 @@ from apps.doctors.serializers import (
     SpecialtySerializer,
 )
 from apps.doctors.services import (
+    create_schedule,
     deactivate_schedule,
     get_available_slots,
     list_doctors,
 )
-from apps.users.models import Role
 
 
 class DoctorViewSet(viewsets.ReadOnlyModelViewSet):
@@ -103,9 +104,13 @@ class ScheduleViewSet(viewsets.ModelViewSet):
     DELETE deactivates the schedule: it is never physically removed, so
     slot history is preserved, and its free future slots are blocked.
     `is_active` is read-only: a schedule is created active and only DELETE
-    deactivates it.
+    deactivates it. Schedules are never edited (no PUT or PATCH): to change
+    the hours, deactivate the schedule and create another one. A new
+    schedule must not overlap another active one on the same day.
     """
 
+    # Paso 42, ADR 0005: a PATCH of the hours left the old slots bookable.
+    http_method_names = ["get", "post", "delete", "head", "options"]
     permission_classes = [IsAuthenticated]
     filterset_class = ScheduleFilter
 
@@ -116,9 +121,9 @@ class ScheduleViewSet(viewsets.ModelViewSet):
         qs = Schedule.objects.select_related("doctor__user").order_by(
             "doctor", "day_of_week", "start_time"
         )
-        if user.role == Role.ADMIN:
+        if is_admin(user):
             return qs
-        if user.role == Role.DOCTOR:
+        if is_doctor(user):
             return qs.filter(doctor__user=user)
         return qs.none()
 
@@ -128,12 +133,22 @@ class ScheduleViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def get_serializer_class(self):
-        if self.action in ("create", "update", "partial_update"):
+        if self.action == "create":
             return ScheduleCreateSerializer
         return ScheduleSerializer
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        # IsDoctor already guards create; the check keeps schema generation,
+        # which has no doctor, from failing.
+        if self.action == "create" and is_doctor(self.request.user):
+            context["doctor"] = self.request.user.doctor_profile
+        return context
+
     def perform_create(self, serializer):
-        serializer.save(doctor=self.request.user.doctor_profile)
+        serializer.instance = create_schedule(
+            self.request.user.doctor_profile, **serializer.validated_data
+        )
 
     def perform_destroy(self, instance):
         # Paso 41, ADR 0005: deactivating also blocks the free future slots.

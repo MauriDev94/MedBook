@@ -6,7 +6,12 @@ The post_save signal on Schedule must:
   - NOT crash the save if slot generation fails
 """
 
+import datetime
+
+from django.utils import timezone
+
 from apps.appointments.models import TimeSlot
+from apps.doctors.services import BOOKING_WEEKS_AHEAD
 from tests.factories import ScheduleFactory
 
 
@@ -25,6 +30,23 @@ class TestSchedulePostSaveSignal:
         assert slots.count() > 0
         for slot in slots:
             assert slot.schedule == schedule
+
+    def test_creating_a_schedule_covers_the_weeks_patients_can_browse(self, db):
+        """Paso 42: four weeks (BOOKING_WEEKS_AHEAD), not one."""
+        tomorrow = timezone.localdate() + datetime.timedelta(days=1)
+        schedule = ScheduleFactory(day_of_week=tomorrow.weekday())
+
+        dates = {
+            timezone.localdate(start)
+            for start in TimeSlot.objects.filter(schedule=schedule).values_list(
+                "start_datetime", flat=True
+            )
+        }
+
+        assert dates == {
+            tomorrow + datetime.timedelta(weeks=week)
+            for week in range(BOOKING_WEEKS_AHEAD)
+        }
 
     def test_creating_an_inactive_schedule_generates_no_slots(self, db):
         """The admin can create a schedule inactive: it opens nothing (Paso 41)."""

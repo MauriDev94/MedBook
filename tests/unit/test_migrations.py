@@ -10,6 +10,7 @@ import datetime
 import importlib
 
 import pytest
+from django.db import connection
 from django.db.migrations.loader import MigrationLoader
 from django.utils import timezone
 
@@ -199,3 +200,49 @@ class TestBlockFreeSlotsOfInactiveSchedules:
 
         slot.refresh_from_db()
         assert slot.status == TimeSlot.Status.AVAILABLE
+
+
+SHORT_DURATIONS_MIGRATION = "0007_raise_short_consultation_durations"
+
+
+def _run_short_durations_migration() -> None:
+    state = MigrationLoader(None, ignore_no_migrations=True).project_state(
+        ("doctors", SHORT_DURATIONS_MIGRATION)
+    )
+    module = importlib.import_module(
+        f"apps.doctors.migrations.{SHORT_DURATIONS_MIGRATION}"
+    )
+    module.raise_short_consultation_durations(state.apps, schema_editor=None)
+
+
+@pytest.mark.django_db
+class TestRaiseShortConsultationDurations:
+    """Paso 42: the next migration adds a CHECK of at least 5 minutes, which
+    Postgres verifies on the existing rows, so shorter ones are raised first."""
+
+    @pytest.fixture(autouse=True)
+    def without_the_check(self):
+        """The test database has the CHECK already. Dropping it inside the
+        test's transaction lets the old values in; the rollback restores it."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "ALTER TABLE doctors_doctor DROP CONSTRAINT consultation_duration_at_least_5"
+            )
+
+    @pytest.mark.parametrize("minutes", [4, 0, -30])
+    def test_raises_a_short_duration_to_five(self, minutes):
+        doctor = DoctorFactory()
+        Doctor.objects.filter(pk=doctor.pk).update(consultation_duration=minutes)
+
+        _run_short_durations_migration()
+
+        doctor.refresh_from_db()
+        assert doctor.consultation_duration == 5
+
+    def test_keeps_valid_durations(self):
+        doctor = DoctorFactory(consultation_duration=45)
+
+        _run_short_durations_migration()
+
+        doctor.refresh_from_db()
+        assert doctor.consultation_duration == 45

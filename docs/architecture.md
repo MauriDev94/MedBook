@@ -231,11 +231,12 @@ Signals are the right tool here because:
 # apps/doctors/signals.py
 @receiver(post_save, sender=Schedule)
 def generate_initial_slots(sender, instance, created, **kwargs):
-    if not created:
+    if not created or not instance.is_active:
         return   # only on creation, not updates
     from apps.appointments.services import generate_slots_for_schedule
+    from apps.doctors.services import BOOKING_WEEKS_AHEAD
     try:
-        generate_slots_for_schedule(instance, days_ahead=7)
+        generate_slots_for_schedule(instance, days_ahead=BOOKING_WEEKS_AHEAD * 7)
     except Exception:
         logger.exception("Failed to generate slots for schedule %s", instance.id)
 ```
@@ -244,6 +245,9 @@ The `try/except` is intentional: we NEVER want slot generation to break the sche
 
 ### Deactivating a schedule blocks its slots (Paso 41)
 `DELETE /api/v1/schedules/<id>/` used to set `is_active=False` and nothing else, so the slots the schedule had generated stayed bookable. Now `doctors.services.deactivate_schedule` blocks its free future slots in the same transaction (one UPDATE) and leaves the reserved ones, so booked appointments go ahead. Cancelling one of those later blocks its slot instead of freeing it. A data migration did the same for the schedules that were already inactive. The signal skips a schedule created inactive (only the admin can, since `is_active` is read-only in the API), and generation skips any time the doctor already holds with a slot that is not blocked, from any schedule: replacing 09:00–13:00 (booked at 10:00) with 09:00–12:00 must not open a second 10:00 slot. The check costs no extra query: the lookup that already found this schedule's existing slots now covers the doctor's whole window and compares ranges in Python. See ADR 0005.
+
+### Schedules are created or deactivated, never edited (Paso 42)
+A PATCH of a schedule's hours changed the row but not its slots: the old ones stayed bookable and the new hours had none until the next boot. Rather than regenerate slots on every edit, the API dropped PUT and PATCH (405); changing hours means deactivating the schedule and creating another one. `doctors.services.create_schedule` validates first (`validate_schedule`: it must end after it starts and must not overlap another active schedule of the doctor that day, a `Q` range filter), and the unique start time now binds only active schedules, so a deactivated one does not block its replacement (that returned a 500 before). Creating a schedule generates the four weeks patients can browse (`BOOKING_WEEKS_AHEAD`), like `generate_slots --days=28` on boot. `Doctor.consultation_duration` is at least 5 minutes (a validator for the admin and a `CheckConstraint` in the database): with 0 the slot walk never advanced, and since `generate_slots` runs on every boot it would have hung Render's start. A data migration raises any shorter duration to 5 first, because Postgres checks the new constraint against existing rows.
 
 ### When NOT to use signals
 We deliberately do NOT use signals for appointment notifications. Signals are fire-and-forget and hard to trace. For business-critical emails (confirm, cancel), the call is explicit in the service function. You can `grep` for it. Signals are invisible.

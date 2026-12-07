@@ -9,10 +9,12 @@ import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.utils import timezone
+from django.core.exceptions import ValidationError
+from django.utils import timezone, translation
 
 from apps.appointments.models import TimeSlot
 from apps.doctors import services
+from apps.doctors.models import Schedule
 from tests.factories import (
     DoctorFactory,
     ScheduleFactory,
@@ -340,3 +342,102 @@ class TestDeactivateSchedule:
         assert "deactivate_schedule" in message
         assert str(schedule.id) in message
         assert str(actor.id) in message
+
+
+# ---------------------------------------------------------------------------
+# validate_schedule / create_schedule (Paso 42, ADR 0005)
+# ---------------------------------------------------------------------------
+MONDAY = Schedule.DayOfWeek.MONDAY
+
+
+def at(hour: int, minute: int = 0) -> datetime.time:
+    return datetime.time(hour, minute)
+
+
+@pytest.mark.django_db
+class TestValidateSchedule:
+    """A schedule ends after it starts and overlaps no other active one."""
+
+    @pytest.fixture
+    def morning(self):
+        """09:00–13:00 on Monday, without the slots its signal made."""
+        schedule = ScheduleFactory(
+            day_of_week=MONDAY, start_time=at(9), end_time=at(13)
+        )
+        TimeSlot.objects.filter(schedule=schedule).delete()
+        return schedule
+
+    @staticmethod
+    def errors(doctor, start, end, day=MONDAY) -> dict:
+        with pytest.raises(ValidationError) as error:
+            services.validate_schedule(doctor, day, start, end)
+        return error.value.message_dict
+
+    @pytest.mark.parametrize(("start", "end"), [(at(13), at(9)), (at(9), at(9))])
+    def test_end_must_be_after_start(self, start, end):
+        assert "end_time" in self.errors(DoctorFactory(), start, end)
+
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            pytest.param(at(10), at(12), id="inside"),
+            pytest.param(at(8), at(10), id="starts-before"),
+            pytest.param(at(12), at(14), id="ends-after"),
+            pytest.param(at(8), at(14), id="contains"),
+            pytest.param(at(9), at(13), id="same-hours"),
+        ],
+    )
+    def test_rejects_an_overlap_with_an_active_schedule(self, morning, start, end):
+        assert "start_time" in self.errors(morning.doctor, start, end)
+
+    def test_the_message_names_the_schedule_it_overlaps(self, morning):
+        with translation.override("en"):
+            message = self.errors(morning.doctor, at(10), at(12))["start_time"][0]
+
+        assert "09:00" in message
+        assert "13:00" in message
+
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            pytest.param(at(13), at(15), id="right-after"),
+            pytest.param(at(7), at(9), id="right-before"),
+        ],
+    )
+    def test_accepts_a_contiguous_schedule(self, morning, start, end):
+        services.validate_schedule(morning.doctor, MONDAY, start, end)
+
+    def test_ignores_inactive_schedules(self, morning):
+        morning.is_active = False
+        morning.save(update_fields=["is_active", "updated_at"])
+
+        services.validate_schedule(morning.doctor, MONDAY, at(10), at(12))
+
+    def test_ignores_other_days(self, morning):
+        services.validate_schedule(
+            morning.doctor, Schedule.DayOfWeek.TUESDAY, at(10), at(12)
+        )
+
+    def test_ignores_other_doctors(self, morning):
+        services.validate_schedule(DoctorFactory(), MONDAY, at(10), at(12))
+
+
+@pytest.mark.django_db
+class TestCreateSchedule:
+    def test_creates_an_active_schedule_with_its_slots(self):
+        doctor = DoctorFactory()
+
+        schedule = services.create_schedule(doctor, MONDAY, at(9), at(13))
+
+        assert schedule.doctor == doctor
+        assert schedule.is_active
+        assert TimeSlot.objects.filter(schedule=schedule).exists()
+
+    def test_an_overlap_creates_nothing(self):
+        doctor = DoctorFactory()
+        services.create_schedule(doctor, MONDAY, at(9), at(13))
+
+        with pytest.raises(ValidationError):
+            services.create_schedule(doctor, MONDAY, at(10), at(12))
+
+        assert Schedule.objects.filter(doctor=doctor).count() == 1
