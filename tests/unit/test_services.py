@@ -440,6 +440,23 @@ class TestListAppointmentsToday:
 
         assert not services.list_appointments_today(DoctorFactory().user).exists()
 
+    def test_appointments_on_one_slot_come_oldest_booking_first(self, agenda_schedule):
+        """A slot keeps its cancelled appointments (ADR 0004): the start time ties,
+        so the order needs a tiebreaker or pagination could repeat or skip one."""
+        rebooked = agenda_appointment(agenda_schedule, days=0, hour=10)
+        cancelled = AppointmentFactory(
+            slot=rebooked.slot,
+            doctor=agenda_schedule.doctor,
+            status=Appointment.Status.CANCELLED,
+        )
+        Appointment.objects.filter(pk=cancelled.pk).update(
+            created_at=rebooked.created_at - datetime.timedelta(days=1)
+        )
+
+        today = services.list_appointments_today(agenda_schedule.doctor.user)
+
+        assert list(today) == [cancelled, rebooked]
+
     def test_each_appointment_carries_its_chilean_day(self, agenda_schedule):
         agenda_appointment(agenda_schedule, days=0, hour=23, minute=30)
 
