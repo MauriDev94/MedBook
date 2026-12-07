@@ -162,6 +162,27 @@ class TestAppointmentCreate:
         )
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
+    def test_slot_of_a_deactivated_doctor_returns_400(
+        self, auth_client_patient, available_slot, doctor_user, patient
+    ):
+        """The API books like the web: only with active doctors (Paso 50).
+
+        The slot field only finds slots of active doctors, so this one is
+        answered like an id that does not exist, and the slot stays free.
+        """
+        doctor_user.is_active = False
+        doctor_user.save()
+
+        response = auth_client_patient.post(
+            self.url, {"slot": str(available_slot.id)}, format="json"
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "slot" in response.data["field_errors"]
+        assert not Appointment.objects.filter(patient=patient).exists()
+        available_slot.refresh_from_db()
+        assert available_slot.status == TimeSlot.Status.AVAILABLE
+
     def test_doctor_cannot_book_appointment(self, auth_client_doctor, available_slot):
         """Doctor role cannot create appointments — 403."""
         response = auth_client_doctor.post(
@@ -594,6 +615,18 @@ class TestDoctorAvailableSlots:
         response = client.get(f"/api/v1/doctors/{doctor.id}/available-slots/")
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
+    def test_deactivated_doctor_returns_404(self, db, auth_client_patient, doctor):
+        """A doctor whose account is deactivated has no slots to offer (Paso 50)."""
+        tomorrows_schedule(doctor)
+        doctor.user.is_active = False
+        doctor.user.save()
+
+        response = auth_client_patient.get(
+            f"/api/v1/doctors/{doctor.id}/available-slots/"
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
     def test_non_integer_days_returns_400(self, db, auth_client_patient, doctor):
         """A non-integer ?days= value must return 400, not crash with 500."""
         response = auth_client_patient.get(
@@ -628,6 +661,27 @@ class TestDoctorList:
         assert "full_name" in first
         assert "consultation_duration" in first
         assert "specialties_count" in first
+
+    def test_deactivated_doctors_are_left_out(self, db, auth_client_patient, doctor):
+        """The same doctors as the web catalog: active accounts only (Paso 50)."""
+        inactive = DoctorFactory(user__is_active=False)
+
+        response = auth_client_patient.get(f"{self.url}?page_size=50")
+
+        ids = {item["id"] for item in response.data["results"]}
+        assert str(doctor.id) in ids
+        assert str(inactive.id) not in ids
+
+    def test_default_order_is_the_web_catalog_order(self, db, auth_client_patient):
+        """Last name, then first name: two Sotos come back in a stable order."""
+        carla = DoctorFactory(user__first_name="Carla", user__last_name="Soto")
+        ana = DoctorFactory(user__first_name="Ana", user__last_name="Soto")
+        alvarez = DoctorFactory(user__first_name="Zoe", user__last_name="Alvarez")
+
+        response = auth_client_patient.get(f"{self.url}?page_size=50")
+
+        ids = [item["id"] for item in response.data["results"]]
+        assert ids == [str(alvarez.id), str(ana.id), str(carla.id)]
 
     def test_specialties_count_has_no_n_plus_1(self, db, auth_client_patient):
         """specialties_count must NOT add one query per doctor (N+1 guard).
@@ -792,6 +846,14 @@ class TestDoctorDetail:
         assert "specialties" in response.data
         assert "email" in response.data
         assert "license_number" in response.data
+
+    def test_deactivated_doctor_returns_404(self, db, auth_client_patient):
+        """Like the web's doctor page: a deactivated account is not found (Paso 50)."""
+        inactive = DoctorFactory(user__is_active=False)
+
+        response = auth_client_patient.get(f"/api/v1/doctors/{inactive.id}/")
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_nonexistent_doctor_returns_404(self, db, auth_client_patient):
         """Non-existent doctor ID → 404."""
