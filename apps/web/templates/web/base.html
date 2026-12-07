@@ -22,8 +22,11 @@
             <a href="{% url 'web:doctor_list' %}" class="text-slate-600 hover:text-teal-700">{% translate "Doctors" %}</a>
             <a href="{% url 'web:appointment_list' %}" class="text-slate-600 hover:text-teal-700">{% translate "My appointments" %}</a>
           {% endif %}
-          {% if user_is_doctor or user_is_admin %}
-            <a href="{% url 'web:panel' %}" class="text-slate-600 hover:text-teal-700">{% translate "Panel" %}</a>
+          {% if user_is_doctor %}
+            <a href="{% url 'web:panel' %}" class="text-slate-600 hover:text-teal-700">{% translate "Agenda" %}</a>
+          {% endif %}
+          {% if user_is_admin %}
+            <a href="{% url 'admin:index' %}" class="text-slate-600 hover:text-teal-700">{% translate "Django admin" %}</a>
           {% endif %}
           <span class="font-medium text-slate-900">{{ user.first_name|default:user.email }}</span>
           <form action="{% url 'web:logout' %}" method="post">

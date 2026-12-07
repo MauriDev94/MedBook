@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MedBook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 17:03-0300\n"
+"POT-Creation-Date: 2026-12-07 17:28-0300\n"
 "PO-Revision-Date: 2026-10-23 02:20-0300\n"
 "Last-Translator: \n"
 "Language-Team: Spanish\n"
@@ -284,8 +284,11 @@ msgstr "Documentación API"
 msgid "Doctors"
 msgstr "Médicos"
 
-msgid "Panel"
-msgstr "Panel"
+msgid "Agenda"
+msgstr "Agenda"
+
+msgid "Django admin"
+msgstr "Admin de Django"
 
 msgid "Log out"
 msgstr "Cerrar sesión"
@@ -439,29 +442,27 @@ msgstr ""
 msgid "Language"
 msgstr "Idioma"
 
+msgid "Today"
+msgstr "Hoy"
+
+msgid "You have no appointments from tomorrow on."
+msgstr "No tienes citas desde mañana."
+
+msgid "You have no past appointments."
+msgstr "No tienes citas pasadas."
+
+msgid "You have no appointments today."
+msgstr "No tienes citas hoy."
+
 #, python-format
-msgid "Hello, %(name)s"
-msgstr "Hola, %(name)s"
+msgid "%(counter)s appointment today."
+msgid_plural "%(counter)s appointments today."
+msgstr[0] "%(counter)s cita hoy."
+msgstr[1] "%(counter)s de citas hoy."
+msgstr[2] "%(counter)s citas hoy."
 
-msgid ""
-"The admin panel arrives in an upcoming sprint. Meanwhile, manage the clinic "
-"from the Django admin."
-msgstr ""
-"El panel de administración llega en un próximo sprint. Mientras tanto, "
-"administra la clínica desde el admin de Django."
-
-msgid "Open the Django admin"
-msgstr "Abrir el admin de Django"
-
-msgid ""
-"The doctor panel (schedules, appointments and medical notes) arrives in an "
-"upcoming sprint. Meanwhile, the API covers all of it."
-msgstr ""
-"El panel de doctores (horarios, citas y notas médicas) llega en un próximo "
-"sprint. Mientras tanto, la API cubre todo eso."
-
-msgid "Open the API docs"
-msgstr "Abrir la documentación de la API"
+msgid "Patient without a name"
+msgstr "Paciente sin nombre"
 
 msgid "Too many attempts"
 msgstr "Demasiados intentos"

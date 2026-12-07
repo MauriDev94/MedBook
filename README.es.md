@@ -3,7 +3,7 @@
 > API REST para reservas médicas — Django 5.2 LTS + DRF 3.18  
 > Proyecto de portafolio hecho con TDD: máquina de estados de citas, RBAC a nivel de objeto y reservas sin race conditions.
 
-[![Tests](https://img.shields.io/badge/tests-824%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-860%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -203,7 +203,7 @@ Server-rendered con sesión de Django (la API sigue con JWT). En español por de
 | GET, POST | `/signup/` | Registro de pacientes; deja la sesión iniciada. Comparte el límite `register` de la API (10/hora por IP) | Anónimo |
 | GET, POST | `/login/` | Correo (con cualquier combinación de mayúsculas) + contraseña. Comparte el límite `login` de la API (5/minuto por IP) | Anónimo |
 | POST | `/logout/` | Cerrar sesión | Con sesión |
-| GET | `/panel/` | Aviso para doctores y admins hasta que llegue su panel | Doctor, admin |
+| GET | `/panel/` | La agenda del doctor: `?tab=today` (por defecto), `upcoming` (desde mañana) o `past` (antes de hoy), por fecha de Chile, agrupada por día, 20 por página. Cada fila: hora, nombre del paciente (nunca el email), motivo y estado (HTMX cambia solo la lista). Los admins aterrizan en el admin de Django | Doctor |
 | GET | `/doctors/` | Catálogo de doctores, filtro `?specialty=<slug>` (HTMX cambia solo la lista), 10 por página | Paciente |
 | GET | `/doctors/<id>/` | Perfil del doctor y una semana de slots disponibles y futuros en hora de Chile; `?week=0–3` (HTMX cambia solo la semana) | Paciente |
 | GET, POST | `/slots/<id>/book/` | Confirmar y reservar un slot con un motivo opcional. HTMX lo carga en un modal; sin JS es una página completa. Al reservar lleva a Mis citas; si el slot ya no se puede reservar, vuelve al perfil del doctor, en la semana del slot | Paciente |
@@ -225,7 +225,7 @@ Server-rendered con sesión de Django (la API sigue con JWT). En español por de
 
 ## RBAC — Matriz de permisos
 
-Los chequeos de rol viven en `apps/core/roles.py` (`is_patient`, `is_doctor`, `is_admin`) y los comparten estas clases de DRF y los mixins de la web (`PatientRequiredMixin` / `StaffRequiredMixin`), así los dos caminos de RBAC no pueden divergir. Qué citas ve cada usuario también es una sola regla: `appointments_visible_to(user)` en `apps/appointments/services.py` (el paciente las suyas, el doctor las suyas, el admin todas, nadie más ninguna), que usan el `AppointmentViewSet` de la API y Mis citas en la web.
+Los chequeos de rol viven en `apps/core/roles.py` (`is_patient`, `is_doctor`, `is_admin`) y los comparten estas clases de DRF y los mixins de la web (`PatientRequiredMixin` / `DoctorRequiredMixin`), así los dos caminos de RBAC no pueden divergir. Qué citas ve cada usuario también es una sola regla: `appointments_visible_to(user)` en `apps/appointments/services.py` (el paciente las suyas, el doctor las suyas, el admin todas, nadie más ninguna), que usan el `AppointmentViewSet` de la API, Mis citas en la web y la agenda del doctor.
 
 **Cableadas a endpoints:**
 

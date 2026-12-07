@@ -1,0 +1,9 @@
+{% load i18n %}
+{# One appointment in the doctor's agenda: time, patient (never the email), reason, status. #}
+<li class="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-5 sm:flex-row sm:items-start sm:justify-between">
+  <div class="min-w-0">
+    <p class="font-semibold text-slate-900">{{ appointment.slot.start_datetime|time:"H:i" }} – {{ appointment.slot.end_datetime|time:"H:i" }} · {{ appointment.patient.user.full_name|default:_("Patient without a name") }}</p>
+    <p class="mt-1 break-words text-sm text-slate-600">{{ appointment.reason }}</p>
+  </div>
+  <div class="shrink-0">{% include "web/appointments/partials/status_badge.html" %}</div>
+</li>

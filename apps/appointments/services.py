@@ -14,6 +14,7 @@ import logging
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -187,6 +188,47 @@ def list_past_appointments(user):
         .filter(slot__start_datetime__lte=timezone.now())
         .prefetch_related("doctor__specialties")
         .order_by("-slot__start_datetime")
+    )
+
+
+AGENDA_TIEBREAK = ("created_at", "pk")
+
+
+def _agenda(user):
+    """Visible appointments, each with `day`: its Chilean date (ADR 0003).
+
+    TruncDate converts to the current time zone, America/Santiago, so the
+    agenda's tabs and day groups follow the clinic's calendar, not UTC's.
+    A slot keeps its cancelled appointments (ADR 0004), so the start time can
+    tie: AGENDA_TIEBREAK puts the oldest booking first and keeps pages stable.
+    """
+    return appointments_visible_to(user).annotate(day=TruncDate("slot__start_datetime"))
+
+
+def list_appointments_today(user):
+    """The agenda's today tab: today's Chilean date, any status, soonest first."""
+    return (
+        _agenda(user)
+        .filter(day=timezone.localdate())
+        .order_by("slot__start_datetime", *AGENDA_TIEBREAK)
+    )
+
+
+def list_appointments_after_today(user):
+    """The agenda's upcoming tab: from tomorrow on, soonest first."""
+    return (
+        _agenda(user)
+        .filter(day__gt=timezone.localdate())
+        .order_by("slot__start_datetime", *AGENDA_TIEBREAK)
+    )
+
+
+def list_appointments_before_today(user):
+    """The agenda's past tab: latest day first, each day in the order it ran."""
+    return (
+        _agenda(user)
+        .filter(day__lt=timezone.localdate())
+        .order_by("-day", "slot__start_datetime", *AGENDA_TIEBREAK)
     )
 
 

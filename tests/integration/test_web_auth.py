@@ -10,6 +10,7 @@ import pytest
 from django.contrib.auth import SESSION_KEY
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.urls import reverse
 from pytest_django.asserts import assertTemplateUsed
 
 from apps.patients.models import Patient
@@ -67,15 +68,24 @@ class TestLogin:
         assert response["Location"] == "/"
         assert logged_in_user_id(client) == str(user.pk)
 
-    @pytest.mark.parametrize("role", [Role.DOCTOR, Role.ADMIN])
-    def test_doctor_and_admin_land_on_panel_notice(self, client, role):
-        user = UserFactory(role=role)
+    def test_doctor_lands_on_the_agenda(self, client):
+        user = UserFactory(role=Role.DOCTOR)
 
         response = client.post(
             LOGIN_URL, {"username": user.email, "password": user.raw_password}
         )
 
         assert response["Location"] == PANEL_URL
+
+    def test_admin_lands_on_the_django_admin(self, client):
+        """ADR 0005: the clinic is run from the Django admin."""
+        user = UserFactory(role=Role.ADMIN, is_staff=True)
+
+        response = client.post(
+            LOGIN_URL, {"username": user.email, "password": user.raw_password}
+        )
+
+        assert response["Location"] == reverse("admin:index")
 
     def test_next_parameter_wins(self, client):
         user = UserFactory()
@@ -311,35 +321,6 @@ class TestAuthThrottling:
 
 
 @pytest.mark.django_db
-class TestPanelNotice:
-    def test_anonymous_is_sent_to_login(self, client):
-        response = client.get(PANEL_URL)
-
-        assert response.status_code == 302
-        assert response["Location"] == f"{LOGIN_URL}?next={PANEL_URL}"
-
-    def test_patient_is_forbidden(self, client):
-        client.force_login(UserFactory(role=Role.PATIENT))
-
-        assert client.get(PANEL_URL).status_code == 403
-
-    def test_doctor_sees_upcoming_panel_notice(self, client):
-        client.force_login(UserFactory(role=Role.DOCTOR))
-
-        response = client.get(PANEL_URL)
-
-        assert response.status_code == 200
-        assert "próximo sprint" in response.content.decode()
-
-    def test_admin_gets_a_link_to_the_django_admin(self, client):
-        client.force_login(UserFactory(role=Role.ADMIN, is_staff=True))
-
-        response = client.get(PANEL_URL)
-
-        assert 'href="/admin/"' in response.content.decode()
-
-
-@pytest.mark.django_db
 class TestNavigation:
     def test_anonymous_sees_login_and_signup(self, client):
         html = client.get("/").content.decode()
@@ -358,9 +339,8 @@ class TestNavigation:
         assert f'href="{LOGIN_URL}"' not in html
         assert f'href="{PANEL_URL}"' not in html
 
-    @pytest.mark.parametrize("role", [Role.DOCTOR, Role.ADMIN])
-    def test_doctor_and_admin_see_panel_link(self, client, role):
-        client.force_login(UserFactory(role=role))
+    def test_doctor_sees_the_agenda_link(self, client):
+        client.force_login(UserFactory(role=Role.DOCTOR))
 
         html = client.get("/").content.decode()
 

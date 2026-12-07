@@ -8,7 +8,7 @@ from django.shortcuts import render
 from django.utils.cache import patch_vary_headers
 from django_htmx.http import HttpResponseClientRedirect
 
-from apps.core.roles import is_admin, is_doctor, is_patient
+from apps.core.roles import is_doctor, is_patient
 
 
 class RoleRequiredMixin(UserPassesTestMixin):
@@ -44,10 +44,10 @@ class PatientRequiredMixin(RoleRequiredMixin):
     role_predicates = (is_patient,)
 
 
-class StaffRequiredMixin(RoleRequiredMixin):
-    """Doctors and admins."""
+class DoctorRequiredMixin(RoleRequiredMixin):
+    """The doctor's panel. Admins work in the Django admin (ADR 0005)."""
 
-    role_predicates = (is_doctor, is_admin)
+    role_predicates = (is_doctor,)
 
 
 class HtmxPartialMixin:

@@ -14,7 +14,7 @@ from django.views import View
 from django_htmx.middleware import HtmxDetails
 
 from apps.users.models import Role
-from apps.web.mixins import PatientRequiredMixin, StaffRequiredMixin
+from apps.web.mixins import DoctorRequiredMixin, PatientRequiredMixin
 from tests.factories import UserFactory
 
 
@@ -23,7 +23,7 @@ class PatientOnlyView(PatientRequiredMixin, View):
         return HttpResponse("ok")
 
 
-class StaffOnlyView(StaffRequiredMixin, View):
+class DoctorOnlyView(DoctorRequiredMixin, View):
     def get(self, request):
         return HttpResponse("ok")
 
@@ -58,19 +58,21 @@ class TestPatientRequiredMixin:
 
 
 @pytest.mark.django_db
-class TestStaffRequiredMixin:
-    @pytest.mark.parametrize("role", [Role.DOCTOR, Role.ADMIN])
-    def test_doctor_and_admin_are_allowed(self, role):
-        response = call(StaffOnlyView, UserFactory(role=role))
+class TestDoctorRequiredMixin:
+    """The doctor's panel (Paso 44): admins work in the Django admin instead."""
+
+    def test_doctor_is_allowed(self):
+        response = call(DoctorOnlyView, UserFactory(role=Role.DOCTOR))
 
         assert response.status_code == 200
 
-    def test_patient_is_forbidden(self):
+    @pytest.mark.parametrize("role", [Role.PATIENT, Role.ADMIN])
+    def test_other_roles_are_forbidden(self, role):
         with pytest.raises(PermissionDenied):
-            call(StaffOnlyView, UserFactory(role=Role.PATIENT))
+            call(DoctorOnlyView, UserFactory(role=role))
 
     def test_anonymous_is_sent_to_login(self):
-        response = call(StaffOnlyView, AnonymousUser())
+        response = call(DoctorOnlyView, AnonymousUser())
 
         assert response.status_code == 302
         assert response["Location"] == "/login/?next=/protected/"
