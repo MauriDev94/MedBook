@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MedBook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 05:41-0300\n"
+"POT-Creation-Date: 2026-12-07 17:03-0300\n"
 "PO-Revision-Date: 2026-10-23 02:20-0300\n"
 "Last-Translator: \n"
 "Language-Team: Spanish\n"
@@ -415,6 +415,27 @@ msgstr "Tus citas"
 msgid "Check or cancel your appointments from one place."
 msgstr "Revisa o cancela tus citas desde un solo lugar."
 
+msgid "Demo: try the doctor's side"
+msgstr "Demo: prueba el lado del doctor"
+
+msgid ""
+"Log in as one of the demo doctors, without a password. Anyone can do the "
+"same, so whatever you see or do there is public."
+msgstr ""
+"Entra como uno de los doctores demo, sin contraseña. Cualquiera puede hacer "
+"lo mismo, así que lo que veas o hagas ahí es público."
+
+#, python-format
+msgid "Log in as %(doctor)s"
+msgstr "Entrar como %(doctor)s"
+
+msgid ""
+"This is a public demo: anyone can log in as one of the demo doctors and see "
+"the appointments booked with them. Do not use real data."
+msgstr ""
+"Esta es una demo pública: cualquiera puede entrar como uno de los doctores "
+"demo y ver las citas que se reservan con ellos. No uses datos reales."
+
 msgid "Language"
 msgstr "Idioma"
 
@@ -455,6 +476,11 @@ msgstr[2] "Por seguridad, espera %(minutes)s minutos e inténtalo de nuevo."
 
 msgid "Back to the form"
 msgstr "Volver al formulario"
+
+#, python-format
+msgid "You are logged in as %(doctor)s. This is a demo account anyone can use."
+msgstr ""
+"Entraste como %(doctor)s. Es una cuenta demo que cualquiera puede usar."
 
 msgid "You have logged out."
 msgstr "Cerraste sesión."

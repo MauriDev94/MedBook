@@ -72,6 +72,22 @@ def list_doctors(specialty_slug: str | None = None):
     return doctors
 
 
+def list_demo_doctors():
+    """The demo doctors a visitor may log in as from the login page (ADR 0005).
+
+    Matched by license number against apps.doctors.demo, and only while the
+    account is an active doctor without staff rights: the demo login must
+    never open a session for a real doctor, an admin or a patient. Same
+    order and prefetching as list_doctors().
+    """
+    return list_doctors().filter(
+        license_number__in=[demo.license_number for demo in DEMO_DOCTORS],
+        user__role=Role.DOCTOR,
+        user__is_staff=False,
+        user__is_superuser=False,
+    )
+
+
 def list_specialties():
     """Return every specialty ordered by name."""
     return Specialty.objects.order_by("name")

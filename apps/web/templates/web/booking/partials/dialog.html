@@ -22,6 +22,7 @@
   {# The slot is gone or taken: refresh the week behind the dialog #}
   {% include "web/doctors/partials/week_slots.html" with oob=True %}
 {% else %}
+  {% if demo_data %}<div class="mt-5">{% include "web/includes/demo_notice.html" %}</div>{% endif %}
   <form method="post" action="{% url 'web:book_slot' slot.pk %}" hx-post="{% url 'web:book_slot' slot.pk %}" hx-target="#booking-dialog" class="mt-5 space-y-6">
     {% csrf_token %}
     {% include "web/includes/field.html" with field=form.reason %}

@@ -1,10 +1,14 @@
 """Web UI views — HTTP only; business rules stay in each app's services."""
 
+import logging
+
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.views import LoginView, LogoutView
 from django.core.exceptions import ValidationError
-from django.shortcuts import redirect, render
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
@@ -12,7 +16,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.debug import sensitive_post_parameters
-from django.views.generic import DetailView, FormView, ListView, TemplateView
+from django.views.generic import DetailView, FormView, ListView, TemplateView, View
 from django.views.generic.detail import SingleObjectMixin
 from django_htmx.http import HttpResponseClientRedirect, reswap, retarget
 
@@ -32,6 +36,7 @@ from apps.core.throttling import LoginRateThrottle, RegisterRateThrottle
 from apps.core.utils import moment_of
 from apps.doctors.services import (
     get_available_slots_week,
+    list_demo_doctors,
     list_doctors,
     list_specialties,
     week_of,
@@ -44,6 +49,8 @@ from apps.web.mixins import (
     StaffRequiredMixin,
     ThrottleMixin,
 )
+
+audit_logger = logging.getLogger("medbook.audit")
 
 
 def landing_url_for(user) -> str:
@@ -72,6 +79,44 @@ class WebLoginView(ThrottleMixin, LoginView):
 
     def get_default_redirect_url(self):
         return landing_url_for(self.request.user)
+
+    def get_context_data(self, **kwargs):
+        # The public demo offers the doctor's side without a password (ADR 0005)
+        demo_doctors = list_demo_doctors() if settings.DEMO_DATA else ()
+        return super().get_context_data(demo_doctors=demo_doctors, **kwargs)
+
+
+class DemoDoctorLoginView(ThrottleMixin, View):
+    """POST /demo/doctors/<id>/login/ — a session as a demo doctor (ADR 0005).
+
+    No password: the public demo's visitors try the doctor's side this way.
+    Only with MEDBOOK_DEMO_DATA and only for the doctors list_demo_doctors()
+    returns; anything else is a 404, so it never opens a session for a real
+    doctor, an admin or a patient. POST only (405 otherwise), so CSRF
+    applies, and throttled with the login's scope: the web login, the API's
+    token endpoint and this view share one budget per IP.
+    """
+
+    http_method_names = ["post"]
+    throttle_classes = (LoginRateThrottle,)
+
+    def post(self, request, pk):
+        if not settings.DEMO_DATA:
+            raise Http404
+        doctor = get_object_or_404(list_demo_doctors(), pk=pk)
+        login(request, doctor.user, backend="django.contrib.auth.backends.ModelBackend")
+        audit_logger.info(
+            "action=demo_doctor_login doctor_id=%s actor_id=%s actor_email=%s",
+            doctor.pk,
+            doctor.user.pk,
+            doctor.user.email,
+        )
+        messages.info(
+            request,
+            _("You are logged in as %(doctor)s. This is a demo account anyone can use.")
+            % {"doctor": doctor},
+        )
+        return redirect(landing_url_for(doctor.user))
 
 
 class WebLogoutView(LogoutView):
