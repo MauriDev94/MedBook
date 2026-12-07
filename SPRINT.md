@@ -261,7 +261,7 @@
 | 40 | Plan de la Semana 6 y ADR 0005 | #169 | #178 | ✅ |
 | 49 | **Bug**: las citas nunca se borran (el DELETE en duro dejaba el slot reservado por nadie y borraba las notas médicas); un admin las cancela. Va antes del 41 | #184 | #186 | ✅ |
 | 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no), y la guía E2E al día con la API. Va antes del 41 | #185 | #187 | ✅ |
-| 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | — | 🔄 |
+| 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | #188 | 🔄 |
 | 42 | **Bug**: horarios superpuestos; la API deja de editar horarios (PATCH → 405) y la señal genera 28 días | #171 | — | ⬜ |
 | 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | — | ⬜ |
 | 44 | Agenda del doctor en `/panel/` (hoy, próximas, pasadas); admins al admin de Django | #173 | — | ⬜ |
