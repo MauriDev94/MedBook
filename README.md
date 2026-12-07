@@ -123,7 +123,7 @@ Valid transitions:
 
 Any other transition raises `InvalidTransition` (a `ValueError`), which the API answers with 400. Once its slot has started, nobody can cancel an appointment: the doctor closes it as completed or no-show.
 
-Appointments are never deleted: the API has no DELETE (405), the Django admin cannot delete them, and their medical notes are protected (`on_delete=PROTECT`). An admin fixes a mistaken appointment by cancelling it, which frees its slot and keeps its history.
+Appointments are never deleted: the API has no DELETE (405), the Django admin cannot delete them, and their medical notes never go away with them (`on_delete=PROTECT`). An admin fixes a mistaken appointment by cancelling it, which frees its slot and keeps its history.
 
 ---
 

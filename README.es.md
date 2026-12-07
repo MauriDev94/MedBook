@@ -123,7 +123,7 @@ Transiciones válidas:
 
 Cualquier otra transición lanza `InvalidTransition` (un `ValueError`), que la API responde con 400. Cuando su slot ya empezó, nadie puede cancelar la cita: el médico la cierra como completada o inasistencia.
 
-Las citas nunca se borran: la API no tiene DELETE (405), el admin de Django no las elimina y sus notas médicas están protegidas (`on_delete=PROTECT`). Un admin corrige una cita equivocada cancelándola, lo que libera su slot y conserva el historial.
+Las citas nunca se borran: la API no tiene DELETE (405), el admin de Django no las elimina y sus notas médicas nunca se borran junto con ellas (`on_delete=PROTECT`). Un admin corrige una cita equivocada cancelándola, lo que libera su slot y conserva el historial.
 
 ---
 
