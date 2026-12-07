@@ -3,7 +3,7 @@
 > REST API for medical appointment booking — Django 5.2 LTS + DRF 3.18  
 > Portfolio project built with TDD: appointment state machine, object-level RBAC and race-safe booking.
 
-[![Tests](https://img.shields.io/badge/tests-824%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-859%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -203,7 +203,7 @@ Server-rendered with session auth (the API keeps JWT). Spanish by default, Engli
 | GET, POST | `/signup/` | Patient sign-up; logs the new patient in. Shares the API's `register` rate limit (10/hour per IP) | Anonymous |
 | GET, POST | `/login/` | Email (in any case) + password. Shares the API's `login` rate limit (5/minute per IP) | Anonymous |
 | POST | `/logout/` | Log out | Signed in |
-| GET | `/panel/` | Notice for doctors and admins until their panel ships | Doctor, admin |
+| GET | `/panel/` | The doctor's agenda: `?tab=today` (default), `upcoming` (from tomorrow) or `past` (before today), by Chilean date, grouped by day, 20 per page. Each row: time, patient's name (never the email), reason and status (HTMX swaps only the list). Admins land on the Django admin instead | Doctor |
 | GET | `/doctors/` | Doctor catalog, `?specialty=<slug>` filter (HTMX swaps only the list), 10 per page | Patient |
 | GET | `/doctors/<id>/` | Doctor profile and one week of available, future slots in Chilean time; `?week=0–3` (HTMX swaps only the week) | Patient |
 | GET, POST | `/slots/<id>/book/` | Confirm and book a slot with an optional reason. HTMX loads it into a modal dialog; without JS it is a full page. Success goes to My appointments; a slot that can no longer be booked goes back to the doctor's page on the slot's week | Patient |
@@ -225,7 +225,7 @@ Server-rendered with session auth (the API keeps JWT). Spanish by default, Engli
 
 ## RBAC — Permission matrix
 
-Role checks live in `apps/core/roles.py` (`is_patient`, `is_doctor`, `is_admin`) and are shared by these DRF classes and the web UI's `PatientRequiredMixin` / `StaffRequiredMixin`, so the two RBAC paths cannot drift. Which appointments a user sees is one rule too: `appointments_visible_to(user)` in `apps/appointments/services.py` (patients theirs, doctors theirs, admins all, anyone else none), used by the API's `AppointmentViewSet` and by the web's My appointments.
+Role checks live in `apps/core/roles.py` (`is_patient`, `is_doctor`, `is_admin`) and are shared by these DRF classes and the web UI's `PatientRequiredMixin` / `DoctorRequiredMixin`, so the two RBAC paths cannot drift. Which appointments a user sees is one rule too: `appointments_visible_to(user)` in `apps/appointments/services.py` (patients theirs, doctors theirs, admins all, anyone else none), used by the API's `AppointmentViewSet`, the web's My appointments and the doctor's agenda.
 
 **Wired to endpoints:**
 

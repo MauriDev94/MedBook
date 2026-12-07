@@ -214,6 +214,10 @@ def get_queryset(self):
 
 `select_related` does a SQL JOIN. `prefetch_related` does a separate query but batches all IDs. Use `select_related` for FK (one-to-one, many-to-one), `prefetch_related` for M2M (like Doctor → specialties).
 
+
+### The agenda's days come from the database (Paso 44)
+The doctor's agenda splits appointments into today, from tomorrow and before today, and groups them by day. Every one of those days is a Chilean date (ADR 0003): 23:30 in Santiago is already the next day in UTC. Rather than convert each row in Python, the services annotate `day = TruncDate("slot__start_datetime")`, which Postgres computes in the current time zone, then filter and order on it (`-day, slot__start_datetime` for the past, so the latest day comes first and each day reads in time order). The template groups a page with `{% regroup appointments by day %}`, and the whole list is still one query with the patient joined in.
+
 ---
 
 ## 8. Signals for slot generation — when to use signals
