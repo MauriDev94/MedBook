@@ -16,7 +16,12 @@ from apps.doctors.demo import DEMO_DOCTORS
 from apps.doctors.models import SEEDED_SPECIALTY_NAMES, Doctor, Schedule
 from apps.doctors.services import list_demo_doctors, seed_demo_doctors
 from apps.users.models import Role, User
-from tests.factories import DoctorFactory, SpecialtyFactory, UserFactory
+from tests.factories import (
+    DoctorFactory,
+    SpecialtyFactory,
+    UserFactory,
+    random_password,
+)
 
 DEMO_EMAILS = {demo.email for demo in DEMO_DOCTORS}
 
@@ -199,9 +204,27 @@ class TestSeedDemoCommand:
 class TestListDemoDoctors:
     """The doctors the login's demo box offers (Paso 43, ADR 0005).
 
-    Matched by license number, and only while the account is an active,
-    non-staff doctor: the demo must never open anyone else's session.
+    Matched by license number and email, and only while the account is an
+    active, non-staff doctor without a usable password, as seed_demo makes
+    it: the demo must never open anyone else's session.
     """
+
+    @staticmethod
+    def demo_account(**user_fields):
+        """DEMO-001 as seed_demo creates it, with `user_fields` changed."""
+        fields = {"email": "carla.soto@medbook.example", **user_fields}
+        doctor = DoctorFactory(
+            license_number="DEMO-001",
+            **{f"user__{key}": value for key, value in fields.items()},
+        )
+        doctor.user.set_unusable_password()
+        doctor.user.save(update_fields=["password"])
+        return doctor
+
+    def test_lists_an_account_as_seed_demo_makes_it(self):
+        doctor = self.demo_account()
+
+        assert list(list_demo_doctors()) == [doctor]
 
     def test_lists_the_seeded_demo_doctors_by_last_name(self, specialties):
         seed_demo_doctors()
@@ -225,10 +248,20 @@ class TestListDemoDoctors:
         ],
     )
     def test_leaves_out_a_demo_license_on_another_kind_of_account(self, user_fields):
-        DoctorFactory(
-            license_number="DEMO-001",
-            **{f"user__{k}": v for k, v in user_fields.items()},
-        )
+        self.demo_account(**user_fields)
+
+        assert not list_demo_doctors().exists()
+
+    def test_leaves_out_a_demo_license_with_another_email(self):
+        """A real doctor given a DEMO- license by mistake stays out."""
+        self.demo_account(email="real.doctor@example.com")
+
+        assert not list_demo_doctors().exists()
+
+    def test_leaves_out_an_account_with_a_usable_password(self):
+        doctor = self.demo_account()
+        doctor.user.set_password(random_password())
+        doctor.user.save(update_fields=["password"])
 
         assert not list_demo_doctors().exists()
 

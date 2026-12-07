@@ -62,8 +62,8 @@ def demo_off(settings):
 
 @pytest.fixture
 def demo_doctor(db):
-    """Dra. Carla Soto as seed_demo creates her: license DEMO-001."""
-    return DoctorFactory(
+    """Dra. Carla Soto as seed_demo creates her: DEMO-001, no usable password."""
+    doctor = DoctorFactory(
         license_number="DEMO-001",
         title=Doctor.Title.DRA,
         user__first_name="Carla",
@@ -71,6 +71,9 @@ def demo_doctor(db):
         user__email="carla.soto@medbook.example",
         specialties=[SpecialtyFactory(slug="cardiology", name="Cardiology")],
     )
+    doctor.user.set_unusable_password()
+    doctor.user.save(update_fields=["password"])
+    return doctor
 
 
 # ---------------------------------------------------------------------------
@@ -144,6 +147,23 @@ class TestDemoDoctorLogin:
         message = records[0].getMessage()
         assert "demo_doctor_login" in message
         assert str(demo_doctor.pk) in message
+        assert str(demo_doctor.user.pk) in message
+
+    def test_a_logged_in_visitor_is_sent_to_their_page(
+        self, client, demo_on, demo_doctor, caplog
+    ):
+        """The login throttle skips signed-in users, so they get no new session:
+        repeating the POST must not churn sessions or flood the audit log."""
+        patient = PatientFactory().user
+        client.force_login(patient)
+
+        with caplog.at_level("INFO", logger="medbook.audit"):
+            response = client.post(demo_login_url(demo_doctor.pk))
+
+        assert response.status_code == 302
+        assert response["Location"] == "/"
+        assert logged_in_user_id(client) == str(patient.pk)
+        assert not [r for r in caplog.records if r.name == "medbook.audit"]
 
     def test_not_found_without_the_flag(self, client, demo_off, demo_doctor):
         response = client.post(demo_login_url(demo_doctor.pk))
