@@ -191,11 +191,16 @@ def list_past_appointments(user):
     )
 
 
+AGENDA_TIEBREAK = ("created_at", "pk")
+
+
 def _agenda(user):
     """Visible appointments, each with `day`: its Chilean date (ADR 0003).
 
     TruncDate converts to the current time zone, America/Santiago, so the
     agenda's tabs and day groups follow the clinic's calendar, not UTC's.
+    A slot keeps its cancelled appointments (ADR 0004), so the start time can
+    tie: AGENDA_TIEBREAK puts the oldest booking first and keeps pages stable.
     """
     return appointments_visible_to(user).annotate(day=TruncDate("slot__start_datetime"))
 
@@ -203,7 +208,9 @@ def _agenda(user):
 def list_appointments_today(user):
     """The agenda's today tab: today's Chilean date, any status, soonest first."""
     return (
-        _agenda(user).filter(day=timezone.localdate()).order_by("slot__start_datetime")
+        _agenda(user)
+        .filter(day=timezone.localdate())
+        .order_by("slot__start_datetime", *AGENDA_TIEBREAK)
     )
 
 
@@ -212,7 +219,7 @@ def list_appointments_after_today(user):
     return (
         _agenda(user)
         .filter(day__gt=timezone.localdate())
-        .order_by("slot__start_datetime")
+        .order_by("slot__start_datetime", *AGENDA_TIEBREAK)
     )
 
 
@@ -221,7 +228,7 @@ def list_appointments_before_today(user):
     return (
         _agenda(user)
         .filter(day__lt=timezone.localdate())
-        .order_by("-day", "slot__start_datetime")
+        .order_by("-day", "slot__start_datetime", *AGENDA_TIEBREAK)
     )
 
 
