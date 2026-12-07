@@ -14,7 +14,7 @@ from django.utils.text import slugify
 from apps.appointments.models import TimeSlot
 from apps.doctors.demo import DEMO_DOCTORS
 from apps.doctors.models import SEEDED_SPECIALTY_NAMES, Doctor, Schedule
-from apps.doctors.services import seed_demo_doctors
+from apps.doctors.services import list_demo_doctors, seed_demo_doctors
 from apps.users.models import Role, User
 from tests.factories import DoctorFactory, SpecialtyFactory, UserFactory
 
@@ -193,3 +193,51 @@ class TestSeedDemoCommand:
 
         assert Doctor.objects.count() == len(DEMO_DOCTORS)
         assert "Done. 0 demo doctor(s) created." in output
+
+
+@pytest.mark.django_db
+class TestListDemoDoctors:
+    """The doctors the login's demo box offers (Paso 43, ADR 0005).
+
+    Matched by license number, and only while the account is an active,
+    non-staff doctor: the demo must never open anyone else's session.
+    """
+
+    def test_lists_the_seeded_demo_doctors_by_last_name(self, specialties):
+        seed_demo_doctors()
+
+        listed = [doctor.user.last_name for doctor in list_demo_doctors()]
+
+        assert listed == sorted(demo.last_name for demo in DEMO_DOCTORS)
+
+    def test_leaves_out_doctors_that_are_not_demo(self):
+        DoctorFactory(license_number="LIC-0001")
+
+        assert not list_demo_doctors().exists()
+
+    @pytest.mark.parametrize(
+        "user_fields",
+        [
+            pytest.param({"is_active": False}, id="inactive"),
+            pytest.param({"is_staff": True}, id="staff"),
+            pytest.param({"is_superuser": True}, id="superuser"),
+            pytest.param({"role": Role.ADMIN}, id="admin-role"),
+        ],
+    )
+    def test_leaves_out_a_demo_license_on_another_kind_of_account(self, user_fields):
+        DoctorFactory(
+            license_number="DEMO-001",
+            **{f"user__{k}": v for k, v in user_fields.items()},
+        )
+
+        assert not list_demo_doctors().exists()
+
+    def test_loads_users_and_specialties_in_two_queries(
+        self, specialties, django_assert_num_queries
+    ):
+        seed_demo_doctors()
+
+        with django_assert_num_queries(2):
+            for doctor in list_demo_doctors():
+                [specialty.display_name for specialty in doctor.specialties.all()]
+                str(doctor)
