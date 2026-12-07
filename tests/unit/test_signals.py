@@ -26,6 +26,11 @@ class TestSchedulePostSaveSignal:
         for slot in slots:
             assert slot.schedule == schedule
 
+    def test_creating_an_inactive_schedule_generates_no_slots(self, db):
+        """The admin can create a schedule inactive: it opens nothing (Paso 41)."""
+        schedule = ScheduleFactory(is_active=False)
+        assert not TimeSlot.objects.filter(schedule=schedule).exists()
+
     def test_generated_slots_are_available(self, db):
         """Signal-created slots start in AVAILABLE status."""
         schedule = ScheduleFactory()
