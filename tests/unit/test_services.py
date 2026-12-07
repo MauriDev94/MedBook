@@ -10,6 +10,7 @@ Pattern: each service function gets tests for:
 
 import datetime
 import threading
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
@@ -377,6 +378,127 @@ class TestConfirmAppointment:
         appt = AppointmentFactory(status=Appointment.Status.PENDING)
         result = services.confirm_appointment(appt, confirmed_by=appt.doctor.user)
         assert result == appt
+
+
+# ---------------------------------------------------------------------------
+# The doctor's agenda: list_appointments_today / _after_today / _before_today
+# ---------------------------------------------------------------------------
+
+CHILE = ZoneInfo("America/Santiago")
+
+
+def agenda_appointment(schedule, days, hour, minute=0, **kwargs):
+    """An appointment on `schedule`'s doctor, `days` from today in Chile, at hour:minute.
+
+    Chilean dates (ADR 0003): 23:30 today in Santiago is already tomorrow in
+    UTC, so a UTC date would put it in the wrong tab.
+    """
+    day = timezone.localdate() + datetime.timedelta(days=days)
+    start = datetime.datetime.combine(day, datetime.time(hour, minute), CHILE)
+    slot = TimeSlotFactory(
+        schedule=schedule,
+        start_datetime=start,
+        end_datetime=start + datetime.timedelta(minutes=30),
+        status=TimeSlot.Status.RESERVED,
+    )
+    return AppointmentFactory(slot=slot, doctor=schedule.doctor, **kwargs)
+
+
+@pytest.fixture
+def agenda_schedule(db):
+    """A schedule without the slots its post_save signal generated."""
+    schedule = ScheduleFactory()
+    TimeSlot.objects.filter(schedule=schedule).delete()
+    return schedule
+
+
+@pytest.mark.django_db
+class TestListAppointmentsToday:
+    """The agenda's today tab (Paso 44, ADR 0005): today's Chilean date, any status."""
+
+    def test_lists_todays_appointments_soonest_first(self, agenda_schedule):
+        late = agenda_appointment(agenda_schedule, days=0, hour=23, minute=30)
+        early = agenda_appointment(agenda_schedule, days=0, hour=0, minute=30)
+        agenda_appointment(agenda_schedule, days=-1, hour=23, minute=30)
+        agenda_appointment(agenda_schedule, days=1, hour=0, minute=30)
+
+        today = services.list_appointments_today(agenda_schedule.doctor.user)
+
+        assert list(today) == [early, late]
+
+    def test_keeps_cancelled_appointments(self, agenda_schedule):
+        cancelled = agenda_appointment(
+            agenda_schedule, days=0, hour=10, status=Appointment.Status.CANCELLED
+        )
+
+        today = services.list_appointments_today(agenda_schedule.doctor.user)
+
+        assert list(today) == [cancelled]
+
+    def test_lists_only_the_doctors_appointments(self, agenda_schedule):
+        agenda_appointment(agenda_schedule, days=0, hour=10)
+
+        assert not services.list_appointments_today(DoctorFactory().user).exists()
+
+    def test_each_appointment_carries_its_chilean_day(self, agenda_schedule):
+        agenda_appointment(agenda_schedule, days=0, hour=23, minute=30)
+
+        (appointment,) = services.list_appointments_today(agenda_schedule.doctor.user)
+
+        assert appointment.day == timezone.localdate()
+
+    def test_loads_the_patient_in_the_same_query(
+        self, agenda_schedule, django_assert_num_queries
+    ):
+        for hour in (9, 10, 11):
+            agenda_appointment(agenda_schedule, days=0, hour=hour)
+
+        with django_assert_num_queries(1):
+            for appointment in services.list_appointments_today(
+                agenda_schedule.doctor.user
+            ):
+                assert appointment.patient.user.full_name
+
+
+@pytest.mark.django_db
+class TestListAppointmentsAfterToday:
+    """The agenda's upcoming tab: from tomorrow on, soonest first."""
+
+    def test_lists_appointments_from_tomorrow_soonest_first(self, agenda_schedule):
+        later = agenda_appointment(agenda_schedule, days=5, hour=9)
+        tomorrow = agenda_appointment(agenda_schedule, days=1, hour=0, minute=30)
+        agenda_appointment(agenda_schedule, days=0, hour=23, minute=30)
+
+        upcoming = services.list_appointments_after_today(agenda_schedule.doctor.user)
+
+        assert list(upcoming) == [tomorrow, later]
+
+    def test_lists_only_the_doctors_appointments(self, agenda_schedule):
+        agenda_appointment(agenda_schedule, days=1, hour=10)
+
+        assert not services.list_appointments_after_today(DoctorFactory().user).exists()
+
+
+@pytest.mark.django_db
+class TestListAppointmentsBeforeToday:
+    """The agenda's past tab: latest day first, each day in the order it ran."""
+
+    def test_lists_earlier_days_latest_first_each_in_time_order(self, agenda_schedule):
+        older = agenda_appointment(agenda_schedule, days=-3, hour=10)
+        yesterday_afternoon = agenda_appointment(agenda_schedule, days=-1, hour=15)
+        yesterday_morning = agenda_appointment(agenda_schedule, days=-1, hour=9)
+        agenda_appointment(agenda_schedule, days=0, hour=0, minute=30)
+
+        past = services.list_appointments_before_today(agenda_schedule.doctor.user)
+
+        assert list(past) == [yesterday_morning, yesterday_afternoon, older]
+
+    def test_lists_only_the_doctors_appointments(self, agenda_schedule):
+        agenda_appointment(agenda_schedule, days=-1, hour=10)
+
+        assert not services.list_appointments_before_today(
+            DoctorFactory().user
+        ).exists()
 
 
 # ---------------------------------------------------------------------------
