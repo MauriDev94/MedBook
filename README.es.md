@@ -3,7 +3,7 @@
 > API REST para reservas médicas — Django 5.2 LTS + DRF 3.18  
 > Proyecto de portafolio hecho con TDD: máquina de estados de citas, RBAC a nivel de objeto y reservas sin race conditions.
 
-[![Tests](https://img.shields.io/badge/tests-722%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-726%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -116,12 +116,14 @@ pending ──────────► confirmed ─────────�
 
 Transiciones válidas:
 - `pending → confirmed` (el médico confirma)
-- `pending → cancelled` (el paciente o médico cancela, antes de que empiece el slot)
+- `pending → cancelled` (el paciente, el médico o un admin cancela, antes de que empiece el slot)
 - `confirmed → completed` (el médico marca completada)
-- `confirmed → cancelled` (el paciente o médico cancela, antes de que empiece el slot)
+- `confirmed → cancelled` (el paciente, el médico o un admin cancela, antes de que empiece el slot)
 - `confirmed → no_show` (el médico marca inasistencia)
 
 Cualquier otra transición lanza `InvalidTransition` (un `ValueError`), que la API responde con 400. Cuando su slot ya empezó, nadie puede cancelar la cita: el médico la cierra como completada o inasistencia.
+
+Las citas nunca se borran: la API no tiene DELETE (405), el admin de Django no las elimina y sus notas médicas nunca se borran junto con ellas (`on_delete=PROTECT`). Un admin corrige una cita equivocada cancelándola, lo que libera su slot y conserva el historial.
 
 ---
 
@@ -169,9 +171,9 @@ Fechas: ISO 8601 en hora de Chile con su desfase, por ejemplo `2026-01-14T09:00:
 | POST | `/api/v1/appointments/` | Reservar cita | Paciente |
 | GET | `/api/v1/appointments/{id}/` | Detalle | Dueño/Admin |
 | PATCH | `/api/v1/appointments/{id}/` | Actualizar motivo | Dueño/Admin |
-| DELETE | `/api/v1/appointments/{id}/` | Eliminar | Solo Admin |
+| DELETE | `/api/v1/appointments/{id}/` | No permitido (405): las citas se cancelan, nunca se borran | — |
 | POST | `/api/v1/appointments/{id}/confirm/` | Confirmar (pending → confirmed) | Médico (dueño) |
-| POST | `/api/v1/appointments/{id}/cancel/` | Cancelar, hasta que empiece el slot (después, 400) | Paciente o Médico (dueño) |
+| POST | `/api/v1/appointments/{id}/cancel/` | Cancelar, hasta que empiece el slot (después, 400) | Paciente o Médico (dueño), Admin |
 | POST | `/api/v1/appointments/{id}/complete/` | Completar (confirmed → completed) | Médico (dueño) |
 | POST | `/api/v1/appointments/{id}/no_show/` | Marcar inasistencia | Médico (dueño) |
 
@@ -231,7 +233,7 @@ Los chequeos de rol viven en `apps/core/roles.py` (`is_patient`, `is_doctor`, `i
 |---|---|---|
 | `IsDoctor` | `user.role == 'doctor'` | Crear schedule |
 | `IsPatient` | `user.role == 'patient'` | Crear cita |
-| `IsAdminRole` | `user.role == 'admin'` | Eliminar cita |
+| `IsAdminRole` | `user.role == 'admin'` | cancel |
 | `IsDoctorOfAppointment` | `appointment.doctor == user.doctor_profile` | confirm / complete / no_show / cancel |
 | `IsPatientOfAppointment` | `appointment.patient == user.patient_profile` | cancel |
 

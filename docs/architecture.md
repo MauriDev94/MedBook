@@ -180,6 +180,9 @@ class Appointment(models.Model):
 ### Tradeoff
 The service `confirm_appointment()` just calls `appointment.confirm()` — it looks like an unnecessary wrapper. But the service exists for two reasons: 1) it's `@transaction.atomic`, and 2) it's where you'd add cross-entity logic (like sending a notification or updating a counter) without bloating the model.
 
+### Cancelled, never deleted (Paso 49)
+Deleting is not a transition. The admin-only `DELETE /api/v1/appointments/<id>/` was a hard delete that bypassed the state machine: the slot stayed `reserved` with no appointment on it, so nobody could book it again, and the medical notes went with it in a cascade. Now there is no DELETE (405), the Django admin cannot delete appointments, and `MedicalNote.appointment` is `PROTECT`. A mistaken appointment is cancelled, by an admin too, through the same service: the slot is freed, the patient is told, and the history stays.
+
 ---
 
 ## 7. ORM optimization — N+1 queries

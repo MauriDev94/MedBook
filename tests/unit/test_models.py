@@ -3,9 +3,15 @@ import datetime
 import pytest
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 from django.utils import timezone, translation
 
-from apps.appointments.models import Appointment, InvalidTransition, TimeSlot
+from apps.appointments.models import (
+    Appointment,
+    InvalidTransition,
+    MedicalNote,
+    TimeSlot,
+)
 from apps.doctors.models import Doctor, Specialty
 from apps.users.models import Role
 from tests.factories import (
@@ -521,3 +527,14 @@ class TestMedicalNoteModel:
 
         note = MedicalNoteFactory()
         assert str(note) != ""
+
+    def test_notes_never_go_away_with_their_appointment(self, db):
+        """Notes are clinical records: deleting their appointment fails (Paso 49)."""
+        from tests.factories import MedicalNoteFactory
+
+        note = MedicalNoteFactory()
+
+        with pytest.raises(ProtectedError):
+            note.appointment.delete()
+
+        assert MedicalNote.objects.filter(pk=note.pk).exists()

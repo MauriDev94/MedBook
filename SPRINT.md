@@ -258,7 +258,9 @@
 
 | Paso | Descripción | Issue | PR | Estado |
 |------|-------------|-------|----|--------|
-| 40 | Plan de la Semana 6 y ADR 0005 | #169 | #178 | 🔄 |
+| 40 | Plan de la Semana 6 y ADR 0005 | #169 | #178 | ✅ |
+| 49 | **Bug**: las citas nunca se borran (el DELETE en duro dejaba el slot reservado por nadie y borraba las notas médicas); un admin las cancela. Va antes del 41 | #184 | #186 | 🔄 |
+| 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no). Va antes del 41 | #185 | — | ⬜ |
 | 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | — | ⬜ |
 | 42 | **Bug**: horarios superpuestos; la API deja de editar horarios (PATCH → 405) y la señal genera 28 días | #171 | — | ⬜ |
 | 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | — | ⬜ |
@@ -286,7 +288,10 @@
 
 - Al planificar (Paso 40) aparecieron tres huecos en los horarios que ya tiene la API: un `DELETE` desactiva el horario pero deja sus slots `available`, un `PATCH` de horas no toca los slots y solo la constraint (`doctor`, `day_of_week`, `start_time`) impide superposiciones. Se corrigen en los Pasos 41 y 42 (ADR 0005).
 - `TimeSlot.Status.BLOCKED` ya existía, pero ningún código lo asignaba: solo los tests revisan que un slot bloqueado no se liste ni se reserve. Desde el Paso 41 marca los slots libres de un horario desactivado.
+- Una revisión del proyecto (2026-12-07) confirmó con pruebas de sondeo, además de los bugs ya planificados (41, 42 y 45), siete problemas nuevos. Dos son pasos propios: el DELETE de citas (Paso 49) y los médicos desactivados en la API (Paso 50). Los demás se sumaron a sus pasos: el horario creado inactivo que abre slots (#170), la duración de consulta 0, que deja `generate_slots` en un bucle infinito (#171), las transiciones sin bloqueo de fila, el PATCH del motivo por el doctor y la acción masiva de inasistencia del admin (#174), y las notas en citas canceladas (#175).
+- El DELETE de citas no pasaba por la máquina de estados: el slot quedaba `reserved` sin cita y las notas se borraban en cascada. Decidido: las citas nunca se borran. La API saca `delete` de `http_method_names` (como ya hacía con PUT, así que tampoco sale en el esquema), el admin de Django no las borra y `MedicalNote.appointment` pasa a `PROTECT`. Un admin corrige una cita cancelándola: `cancel` acepta `IsAdminRole`. El test que exigía 403 a un admin que cancela pasó a exigir que pueda (Paso 49).
+- `0004_medical_note_protect` es un no-op en la base (`sqlmigrate` lo confirma): Django aplica `PROTECT` en Python, no en la FK de Postgres (Paso 49).
 
 ### Pendientes por decidir
 
-- (ninguno todavía)
+- **Notas editables en el admin** (detectado en el Paso 49): `MedicalNoteInline` deja editar el contenido de una nota y borrarla, y `MedicalNoteAdmin` también las borra, aunque la API las trata como inmutables. Decidido: se resuelve en el Paso 46 (#175), junto con decidir si se aceptan notas en citas canceladas o futuras.

@@ -33,9 +33,14 @@ from apps.users.models import Role
 
 
 class AppointmentViewSet(viewsets.ModelViewSet):
-    """Full CRUD for appointments, with role-based filtering and state actions."""
+    """Appointments with role-based filtering and state actions.
 
-    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    No PUT and no DELETE (405): an appointment is never deleted, a mistaken
+    one is cancelled, so its slot is freed and its history and notes stay
+    (Paso 49).
+    """
+
+    http_method_names = ["get", "post", "patch", "head", "options"]
     filter_backends = [DjangoFilterBackend]
     filterset_class = AppointmentFilter
 
@@ -60,14 +65,13 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         if self.action in ["confirm", "complete", "no_show"]:
             return [IsAuthenticated(), IsDoctorOfAppointment()]
         if self.action == "cancel":
-            # Ownership enforced at the object level (defense-in-depth):
-            # either the patient who booked it or the assigned doctor.
+            # Ownership enforced at the object level (defense-in-depth): the
+            # patient who booked it, the assigned doctor, or an admin fixing
+            # a mistake, since appointments are never deleted.
             return [
                 IsAuthenticated(),
-                (IsPatientOfAppointment | IsDoctorOfAppointment)(),
+                (IsPatientOfAppointment | IsDoctorOfAppointment | IsAdminRole)(),
             ]
-        if self.action == "destroy":
-            return [IsAuthenticated(), IsAdminRole()]
         return [IsAuthenticated()]
 
     def create(self, request, *args, **kwargs):
@@ -110,12 +114,12 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             200: AppointmentDetailSerializer,
             400: OpenApiResponse(description="Invalid transition"),
         },
-        summary="Cancel appointment (patient or doctor)",
+        summary="Cancel appointment (patient, doctor or admin)",
         tags=["appointments"],
     )
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
-        """Transition PENDING|CONFIRMED → CANCELLED (patient or doctor)."""
+        """Transition PENDING|CONFIRMED → CANCELLED (patient, doctor or admin)."""
         appointment = self.get_object()
         services.cancel_appointment(appointment, cancelled_by=request.user)
         return Response(AppointmentDetailSerializer(appointment).data)

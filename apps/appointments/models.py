@@ -190,9 +190,11 @@ class Appointment(BaseModel):
 class MedicalNote(BaseModel):
     """Clinical note written by a doctor after an appointment."""
 
+    # PROTECT: a clinical record never goes away with its appointment, which
+    # is cancelled instead of deleted (Paso 49)
     appointment = models.ForeignKey(
         Appointment,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="notes",
     )
     author = models.ForeignKey(
