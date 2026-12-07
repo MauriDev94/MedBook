@@ -262,8 +262,8 @@
 | 49 | **Bug**: las citas nunca se borran (el DELETE en duro dejaba el slot reservado por nadie y borraba las notas médicas); un admin las cancela. Va antes del 41 | #184 | #186 | ✅ |
 | 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no), y la guía E2E al día con la API. Va antes del 41 | #185 | #187 | ✅ |
 | 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | #188 | ✅ |
-| 42 | **Bug**: horarios superpuestos; la API deja de editar horarios (PATCH → 405) y la señal genera 28 días | #171 | #189 | 🔄 |
-| 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | — | ⬜ |
+| 42 | **Bug**: horarios superpuestos; la API deja de editar horarios (PATCH → 405) y la señal genera 28 días | #171 | #189 | ✅ |
+| 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | — | 🔄 |
 | 44 | Agenda del doctor en `/panel/` (hoy, próximas, pasadas); admins al admin de Django | #173 | — | ⬜ |
 | 45 | Ficha de la cita y acciones del doctor; completar e inasistencia solo con la cita ya empezada | #174 | — | ⬜ |
 | 46 | Notas médicas en la ficha (services compartidos con la API) | #175 | — | ⬜ |
@@ -304,6 +304,7 @@
 - `generate_slots_for_schedule` se salta cualquier momento en que el doctor ya tiene un slot no bloqueado, de cualquier horario, comparando rangos y no solo inicios: con 30 minutos de consulta, un horario 09:15–11:15 junto a una cita 10:00–10:30 solo abre 09:15 y 10:45. Sigue en dos queries, porque la búsqueda de los slots existentes ahora cubre toda la ventana del doctor y el traslape se compara en Python (Paso 41).
 - Los horarios se crean o se desactivan, nunca se editan: la API saca `put` y `patch` de `http_method_names` (405). `doctors.services.create_schedule` valida antes de crear (`validate_schedule`: termina después de empezar y no se superpone con otro horario activo del doctor el mismo día; uno contiguo sí se acepta). La restricción de hora de inicio única pasó a ser parcial (`is_active = true`): antes, recrear un horario desactivado con la misma hora de inicio respondía 500. La señal genera cuatro semanas, como `generate_slots --days=28`, así que cada horario de las fábricas de test crea 64 slots en vez de 16 y la suite tarda más (Paso 42).
 - `Doctor.consultation_duration` tiene un mínimo de 5 minutos (validador en el admin y `CheckConstraint` en la base): con 0 la generación de slots no avanzaba y, como `generate_slots` corre en cada arranque, habría colgado el boot de Render. `0007_raise_short_consultation_durations` sube a 5 las duraciones más cortas antes de que `0008` agregue la constraint, porque Postgres la verifica contra las filas existentes. El test de esa migración borra la constraint dentro de su transacción, ya que la base de tests la tiene (Paso 42).
+- El acceso demo (`DemoDoctorLoginView`) solo abre la sesión de un doctor de `list_demo_doctors()`: licencia de `demo.py`, cuenta activa, `role=doctor` y sin `is_staff` ni `is_superuser`. Las dos últimas condiciones no las pide el ADR: son defensa en profundidad, por si alguien le da permisos de staff a una cuenta demo desde el admin. Comparte el throttle `login` con el login web y `/api/v1/token/`; como `AnonRateThrottle` no limita a usuarios autenticados, cambiar de un doctor demo a otro con la sesión abierta no gasta intentos (Paso 43).
 
 ### Pendientes por decidir
 

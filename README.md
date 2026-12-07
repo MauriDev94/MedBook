@@ -3,7 +3,7 @@
 > REST API for medical appointment booking — Django 5.2 LTS + DRF 3.18  
 > Portfolio project built with TDD: appointment state machine, object-level RBAC and race-safe booking.
 
-[![Tests](https://img.shields.io/badge/tests-789%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-820%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -322,7 +322,8 @@ python manage.py generate_slots --days=28           # the four weeks the web sho
 ```
 
 - The data lives in [`apps/doctors/demo.py`](./apps/doctors/demo.py): emails on the reserved `medbook.example` domain and `DEMO-` license numbers.
-- Demo doctors have no usable password, so they cannot log in (the doctor panel comes in a later sprint). No credential is created or committed.
+- Demo doctors have no usable password. With the flag on, the web login page shows a visible "Demo: try the doctor's side" box with one button per demo doctor: a POST to `/demo/doctors/<id>/login/` opens that doctor's session without a password and goes to the panel ([ADR 0005](./docs/adr/0005-doctor-panel-and-demo-access.md)). It only works for the doctors of `demo.py` (by license, active, without staff rights); anyone else, or the flag off, gets a 404. It is CSRF-protected, throttled with the login's budget and audited. The session is web-only: the API needs a JWT, and a token needs a password. No credential is created or committed.
+- With the flag on, the sign-up form and the booking warn that the demo is public: anyone can log in as a demo doctor and see the appointments booked with them, so no real data should be used.
 - It creates no patients: sign up on the web, which is the flow the demo shows.
 - It is idempotent. A demo doctor counts as existing when its email (in any case) or its license number is taken, and existing rows are never changed, so edits made in the admin stay.
 - Three of them are women, addressed as Dra. on the Spanish site (`Doctor.title`; English says Dr. for every doctor). Demo doctors created before the field existed get it from the data migration `doctors.0006_demo_doctors_title`, since the seed never changes them.
