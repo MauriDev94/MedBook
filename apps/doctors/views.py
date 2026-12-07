@@ -15,7 +15,7 @@ from rest_framework.response import Response
 from apps.appointments.serializers import TimeSlotSerializer
 from apps.core.permissions import IsDoctor
 from apps.doctors.filters import DoctorFilter, ScheduleFilter
-from apps.doctors.models import Doctor, Schedule, Specialty
+from apps.doctors.models import Schedule, Specialty
 from apps.doctors.serializers import (
     DoctorDetailSerializer,
     DoctorListSerializer,
@@ -23,7 +23,7 @@ from apps.doctors.serializers import (
     ScheduleSerializer,
     SpecialtySerializer,
 )
-from apps.doctors.services import get_available_slots
+from apps.doctors.services import get_available_slots, list_doctors
 from apps.users.models import Role
 
 
@@ -34,7 +34,6 @@ class DoctorViewSet(viewsets.ReadOnlyModelViewSet):
     Filtering, searching and ordering are supported.
     """
 
-    queryset = Doctor.objects.select_related("user").prefetch_related("specialties")
     permission_classes = [IsAuthenticated]
     filter_backends = [
         DjangoFilterBackend,
@@ -44,7 +43,12 @@ class DoctorViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_class = DoctorFilter
     search_fields = ["user__first_name", "user__last_name", "user__email"]
     ordering_fields = ["user__last_name", "consultation_duration"]
-    ordering = ["user__last_name"]
+
+    def get_queryset(self):
+        # The web catalog's selector (Paso 50): only doctors whose account is
+        # active, so a deactivated one is a 404 here too and offers no slots.
+        # Its order (last name, first name) is the default; ?ordering= wins.
+        return list_doctors()
 
     def get_serializer_class(self):
         if self.action == "list":

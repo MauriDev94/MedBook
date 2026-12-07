@@ -7,6 +7,7 @@ Business validation is fully delegated to services.py — not duplicated here.
 from rest_framework import serializers
 
 from apps.appointments.models import Appointment, MedicalNote, TimeSlot
+from apps.appointments.services import list_time_slots
 from apps.core.utils import get_display_name
 
 
@@ -34,6 +35,11 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
     The actual creation (including atomic slot reservation) is handled by
     services.create_appointment().
     """
+
+    # Slots of active doctors only, like the web's booking page (Paso 50): a
+    # slot of a deactivated doctor is answered like an id that does not exist.
+    # DRF re-runs the queryset on every request (.all()).
+    slot = serializers.PrimaryKeyRelatedField(queryset=list_time_slots())
 
     class Meta:
         model = Appointment
