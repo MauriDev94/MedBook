@@ -266,3 +266,77 @@ class TestGetAvailableSlotsWeek:
 
         with django_assert_num_queries(1):
             services.get_available_slots_week(schedule.doctor)
+
+
+# ---------------------------------------------------------------------------
+# deactivate_schedule (Paso 41, ADR 0005)
+# ---------------------------------------------------------------------------
+@pytest.mark.django_db
+class TestDeactivateSchedule:
+    """Deactivating blocks the free future slots; booked ones go ahead."""
+
+    def test_deactivates_the_schedule(self, schedule):
+        services.deactivate_schedule(schedule, deactivated_by=schedule.doctor.user)
+
+        schedule.refresh_from_db()
+        assert schedule.is_active is False
+
+    def test_blocks_free_future_slots(self, schedule):
+        free = slot_at(schedule, days_after_today(1), 9)
+
+        services.deactivate_schedule(schedule, deactivated_by=schedule.doctor.user)
+
+        free.refresh_from_db()
+        assert free.status == TimeSlot.Status.BLOCKED
+
+    def test_keeps_reserved_slots(self, schedule):
+        reserved = slot_at(
+            schedule, days_after_today(1), 9, status=TimeSlot.Status.RESERVED
+        )
+
+        services.deactivate_schedule(schedule, deactivated_by=schedule.doctor.user)
+
+        reserved.refresh_from_db()
+        assert reserved.status == TimeSlot.Status.RESERVED
+
+    def test_leaves_slots_that_already_started(self, schedule):
+        past = slot_at(schedule, days_after_today(-1), 9)
+
+        services.deactivate_schedule(schedule, deactivated_by=schedule.doctor.user)
+
+        past.refresh_from_db()
+        assert past.status == TimeSlot.Status.AVAILABLE
+
+    def test_leaves_the_doctors_other_schedules_alone(self, schedule):
+        other = ScheduleFactory(doctor=schedule.doctor, day_of_week=2)
+        TimeSlot.objects.filter(schedule=other).delete()
+        theirs = slot_at(other, days_after_today(1), 9)
+
+        services.deactivate_schedule(schedule, deactivated_by=schedule.doctor.user)
+
+        theirs.refresh_from_db()
+        assert theirs.status == TimeSlot.Status.AVAILABLE
+
+    def test_returns_how_many_slots_it_blocked(self, schedule):
+        slot_at(schedule, days_after_today(1), 9)
+        slot_at(schedule, days_after_today(1), 10)
+        slot_at(schedule, days_after_today(1), 11, status=TimeSlot.Status.RESERVED)
+
+        blocked = services.deactivate_schedule(
+            schedule, deactivated_by=schedule.doctor.user
+        )
+
+        assert blocked == 2
+
+    def test_writes_an_audit_line(self, schedule, caplog):
+        actor = schedule.doctor.user
+
+        with caplog.at_level("INFO", logger="medbook.audit"):
+            services.deactivate_schedule(schedule, deactivated_by=actor)
+
+        records = [r for r in caplog.records if r.name == "medbook.audit"]
+        assert len(records) == 1
+        message = records[0].getMessage()
+        assert "deactivate_schedule" in message
+        assert str(schedule.id) in message
+        assert str(actor.id) in message

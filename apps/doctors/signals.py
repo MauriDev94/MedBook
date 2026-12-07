@@ -20,14 +20,15 @@ def generate_initial_slots(sender, instance, created, **kwargs):
     """Generate TimeSlots automatically when a new Schedule is created.
 
     Only runs on creation (created=True). Updates to an existing Schedule
-    do NOT regenerate slots — that would create duplicates.
+    do NOT regenerate slots — that would create duplicates. A schedule
+    created inactive (only the Django admin can) opens no slots (Paso 41).
 
     Error handling strategy:
     - Expected errors (ValidationError, IntegrityError) → logged as ERROR
     - Unexpected errors → logged as EXCEPTION (includes full traceback)
     - Neither is re-raised — the Schedule save must always succeed.
     """
-    if not created:
+    if not created or not instance.is_active:
         return
 
     # Late import to avoid circular dependency:

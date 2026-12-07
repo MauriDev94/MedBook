@@ -413,6 +413,20 @@ class TestCancelAppointment:
         appt.slot.refresh_from_db()
         assert appt.slot.status == TimeSlot.Status.AVAILABLE
 
+    def test_cancel_on_an_inactive_schedule_blocks_the_slot(self, db):
+        """The schedule was deactivated after the booking: the slot is not
+        offered again, like the free ones deactivate_schedule blocked (Paso 41)."""
+        appt = AppointmentFactory(status=Appointment.Status.CONFIRMED)
+        appt.slot.status = TimeSlot.Status.RESERVED
+        appt.slot.save(update_fields=["status", "updated_at"])
+        appt.slot.schedule.is_active = False
+        appt.slot.schedule.save(update_fields=["is_active", "updated_at"])
+
+        services.cancel_appointment(appt, cancelled_by=appt.patient.user)
+
+        appt.slot.refresh_from_db()
+        assert appt.slot.status == TimeSlot.Status.BLOCKED
+
     def test_cancel_completed_raises(self, db):
         """Completed appointment cannot be cancelled."""
         appt = AppointmentFactory(status=Appointment.Status.COMPLETED)
@@ -670,6 +684,111 @@ class TestGenerateSlotsForSchedule:
             slots = services.generate_slots_for_schedule(schedule, days_ahead=1)
 
         assert slots == []  # Tuesday doesn't match MONDAY schedule
+
+
+def tomorrow_at(hour: int, minute: int = 0) -> datetime.datetime:
+    tomorrow = timezone.localdate() + datetime.timedelta(days=1)
+    return timezone.make_aware(
+        datetime.datetime.combine(tomorrow, datetime.time(hour, minute))
+    )
+
+
+def bare_schedule(doctor, start: datetime.time, end: datetime.time, **kwargs):
+    """A schedule on tomorrow's weekday without the slots its signal made."""
+    tomorrow = timezone.localdate() + datetime.timedelta(days=1)
+    schedule = ScheduleFactory(
+        doctor=doctor,
+        day_of_week=tomorrow.weekday(),
+        start_time=start,
+        end_time=end,
+        **kwargs,
+    )
+    TimeSlot.objects.filter(schedule=schedule).delete()
+    return schedule
+
+
+@pytest.mark.django_db
+class TestGenerateSlotsAroundOtherSchedules:
+    """A new schedule never opens a second slot where the doctor already has
+    one that is not blocked, from any schedule (Paso 41, ADR 0005).
+
+    The case: 09:00–13:00 with a booking at 10:00 is deactivated and replaced
+    by a shorter schedule; the booking must not get a twin at 10:00.
+    """
+
+    @pytest.fixture
+    def doctor(self):
+        return DoctorFactory(consultation_duration=30)
+
+    @pytest.fixture
+    def booked_at_ten(self, doctor):
+        """The old schedule, deactivated, with its 10:00 slot still booked."""
+        old = bare_schedule(doctor, datetime.time(9, 0), datetime.time(13, 0))
+        slot = TimeSlotFactory(
+            schedule=old,
+            start_datetime=tomorrow_at(10, 0),
+            status=TimeSlot.Status.RESERVED,
+        )
+        old.is_active = False
+        old.save(update_fields=["is_active", "updated_at"])
+        return slot
+
+    @staticmethod
+    def starts(slots) -> list[datetime.datetime]:
+        return sorted(slot.start_datetime for slot in slots)
+
+    def test_skips_a_time_the_doctor_already_holds(self, doctor, booked_at_ten):
+        new = bare_schedule(doctor, datetime.time(8, 30), datetime.time(12, 0))
+
+        created = services.generate_slots_for_schedule(new, days_ahead=2)
+
+        assert self.starts(created) == [
+            tomorrow_at(8, 30),
+            tomorrow_at(9, 0),
+            tomorrow_at(9, 30),
+            tomorrow_at(10, 30),
+            tomorrow_at(11, 0),
+            tomorrow_at(11, 30),
+        ]
+
+    def test_skips_times_that_overlap_a_held_slot(self, doctor, booked_at_ten):
+        """09:45 and 10:15 would overlap the 10:00–10:30 booking."""
+        new = bare_schedule(doctor, datetime.time(9, 15), datetime.time(11, 15))
+
+        created = services.generate_slots_for_schedule(new, days_ahead=2)
+
+        assert self.starts(created) == [tomorrow_at(9, 15), tomorrow_at(10, 45)]
+
+    def test_a_blocked_slot_does_not_hold_its_time(self, doctor, booked_at_ten):
+        booked_at_ten.status = TimeSlot.Status.BLOCKED
+        booked_at_ten.save(update_fields=["status", "updated_at"])
+        new = bare_schedule(doctor, datetime.time(10, 0), datetime.time(11, 0))
+
+        created = services.generate_slots_for_schedule(new, days_ahead=2)
+
+        assert self.starts(created) == [tomorrow_at(10, 0), tomorrow_at(10, 30)]
+
+    def test_another_doctors_slot_does_not_hold_the_time(self, doctor):
+        other = bare_schedule(
+            DoctorFactory(), datetime.time(9, 0), datetime.time(13, 0)
+        )
+        TimeSlotFactory(
+            schedule=other,
+            start_datetime=tomorrow_at(10, 0),
+            status=TimeSlot.Status.RESERVED,
+        )
+        new = bare_schedule(doctor, datetime.time(10, 0), datetime.time(11, 0))
+
+        created = services.generate_slots_for_schedule(new, days_ahead=2)
+
+        assert self.starts(created) == [tomorrow_at(10, 0), tomorrow_at(10, 30)]
+
+    def test_runs_two_queries(self, doctor, booked_at_ten, django_assert_num_queries):
+        """One lookup of the doctor's slots and one bulk INSERT."""
+        new = bare_schedule(doctor, datetime.time(8, 30), datetime.time(12, 0))
+
+        with django_assert_num_queries(2):
+            services.generate_slots_for_schedule(new, days_ahead=2)
 
 
 @pytest.mark.django_db

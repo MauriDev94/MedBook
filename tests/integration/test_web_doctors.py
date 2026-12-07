@@ -306,6 +306,17 @@ class TestDoctorDetail:
         ] == ([TimeSlot.objects.get(start_datetime=tomorrow_at(9, 0))])
         assert "10:00" not in response.content.decode()
 
+    def test_a_deactivated_schedule_shows_no_slots(self, patient_client, schedule):
+        """Paso 41: deactivating blocks the free slots, so the week is empty."""
+        from apps.doctors.services import deactivate_schedule
+
+        TimeSlotFactory(schedule=schedule, start_datetime=tomorrow_at(9, 0))
+        deactivate_schedule(schedule, deactivated_by=schedule.doctor.user)
+
+        response = patient_client.get(detail_url(schedule.doctor))
+
+        assert not any(slots for _, slots in response.context["week"].days)
+
     def test_each_slot_opens_the_booking_dialog(self, patient_client, schedule):
         """Paso 27: a link for browsers without JavaScript, hx-get for the rest."""
         slot = TimeSlotFactory(schedule=schedule, start_datetime=tomorrow_at(9, 0))

@@ -336,13 +336,12 @@ curl -s -X POST http://localhost:8000/api/v1/schedules/ \
   -d '{
     "day_of_week": 2,
     "start_time": "10:00:00",
-    "end_time": "15:00:00",
-    "is_active": true
+    "end_time": "15:00:00"
   }' \
   | python -m json.tool
 ```
 
-**Respuesta esperada:** `201 Created` con `id`, `day_of_week`, `start_time`, `end_time` e `is_active`. El signal genera los slots de los próximos 7 días sin escribir nada en la consola; se ven en 2.4.
+**Respuesta esperada:** `201 Created` con `id`, `day_of_week`, `start_time`, `end_time` e `is_active: true`. `is_active` es de solo lectura: un horario se crea activo y se desactiva con DELETE (3.3). El signal genera los slots de los próximos 7 días sin escribir nada en la consola; se ven en 2.4. No abre un slot donde el doctor ya tiene otro que no está bloqueado, aunque sea de otro horario.
 
 ### 3.2 Listar horarios propios
 
@@ -352,7 +351,7 @@ curl -s http://localhost:8000/api/v1/schedules/ \
   | python -m json.tool
 ```
 
-### 3.3 Desactivar horario (soft delete)
+### 3.3 Desactivar horario
 
 ```bash
 SCHEDULE_ID="uuid-del-schedule"
@@ -361,6 +360,8 @@ curl -s -X DELETE "http://localhost:8000/api/v1/schedules/$SCHEDULE_ID/" \
   -H "Authorization: Bearer $DOCTOR_TOKEN"
 # 204 No Content — el schedule queda con is_active=False
 ```
+
+El horario no se borra. Sus slots libres futuros pasan a `blocked`, así que desaparecen de `available-slots` y reservarlos da 400. Los slots reservados siguen igual, y sus citas también; si una se cancela después, su slot queda `blocked` en vez de volver a estar libre.
 
 ### 3.4 Verificar que paciente no puede crear schedules
 
@@ -766,6 +767,7 @@ Hoy un 404 de un recurso que no existe trae `"code": "error"`, no `"not_found"` 
 | Ver slots | GET /api/v1/doctors/{id}/available-slots/ | Autenticado | 200 |
 | Crear schedule | POST /api/v1/schedules/ | Doctor | 201 |
 | Crear schedule | POST /api/v1/schedules/ | Paciente | 403 |
+| Desactivar schedule | DELETE /api/v1/schedules/{id}/ | Doctor dueño | 204 |
 | Reservar cita | POST /api/v1/appointments/ | Paciente | 201 |
 | Reservar cita | POST /api/v1/appointments/ | Doctor | 403 |
 | Slot ya reservado | POST /api/v1/appointments/ | Paciente | 400 |

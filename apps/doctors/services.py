@@ -1,6 +1,7 @@
 """Business logic for the doctors app."""
 
 import datetime
+import logging
 from dataclasses import dataclass
 
 from django.db import transaction
@@ -13,6 +14,8 @@ from apps.users.models import Role, User
 
 # Weeks of availability a patient can browse on the web, counting the current one
 BOOKING_WEEKS_AHEAD = 4
+
+audit_logger = logging.getLogger("medbook.audit")
 
 
 def get_available_slots(doctor, days_ahead: int = 7):
@@ -135,6 +138,35 @@ def get_available_slots_week(doctor, week: int = 0) -> SlotWeek:
     for slot in slots:
         days.setdefault(timezone.localdate(slot.start_datetime), []).append(slot)
     return SlotWeek(index=week, start=start, days=list(days.items()))
+
+
+@transaction.atomic
+def deactivate_schedule(schedule: Schedule, deactivated_by) -> int:
+    """Deactivate a schedule and block its free future slots (ADR 0005).
+
+    One UPDATE turns the schedule's available slots that have not started
+    into blocked ones, so they leave every listing and cannot be booked.
+    Reserved slots are left alone and their appointments go ahead; if one is
+    cancelled later, cancel_appointment blocks its slot too. Returns how many
+    slots were blocked.
+    """
+    now = timezone.now()
+    schedule.is_active = False
+    schedule.save(update_fields=["is_active", "updated_at"])
+    blocked = TimeSlot.objects.filter(
+        schedule=schedule,
+        status=TimeSlot.Status.AVAILABLE,
+        start_datetime__gt=now,
+    ).update(status=TimeSlot.Status.BLOCKED, updated_at=now)
+    audit_logger.info(
+        "action=deactivate_schedule schedule_id=%s blocked_slots=%s "
+        "actor_id=%s actor_email=%s",
+        schedule.id,
+        blocked,
+        deactivated_by.id,
+        deactivated_by.email,
+    )
+    return blocked
 
 
 @transaction.atomic

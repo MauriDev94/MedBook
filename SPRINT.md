@@ -260,8 +260,8 @@
 |------|-------------|-------|----|--------|
 | 40 | Plan de la Semana 6 y ADR 0005 | #169 | #178 | ✅ |
 | 49 | **Bug**: las citas nunca se borran (el DELETE en duro dejaba el slot reservado por nadie y borraba las notas médicas); un admin las cancela. Va antes del 41 | #184 | #186 | ✅ |
-| 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no), y la guía E2E al día con la API. Va antes del 41 | #185 | #187 | 🔄 |
-| 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | — | ⬜ |
+| 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no), y la guía E2E al día con la API. Va antes del 41 | #185 | #187 | ✅ |
+| 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | #188 | 🔄 |
 | 42 | **Bug**: horarios superpuestos; la API deja de editar horarios (PATCH → 405) y la señal genera 28 días | #171 | — | ⬜ |
 | 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | — | ⬜ |
 | 44 | Agenda del doctor en `/panel/` (hoy, próximas, pasadas); admins al admin de Django | #173 | — | ⬜ |
@@ -300,9 +300,12 @@
   - decía que no hay registro público;
   - documentaba un `?ordering=` de citas que nunca existió (Paso 50).
 - `0004_medical_note_protect` es un no-op en la base (`sqlmigrate` lo confirma): Django aplica `PROTECT` en Python, no en la FK de Postgres (Paso 49).
+- Desactivar un horario (`doctors.services.deactivate_schedule`, el DELETE de la API) bloquea sus slots libres futuros en un UPDATE y deja los reservados, así que las citas siguen; cancelar una de ellas después bloquea su slot en vez de liberarlo. `0005_block_free_slots_of_inactive_schedules` hizo lo mismo con los horarios que ya estaban inactivos. `is_active` pasó a ser de solo lectura en la API (crear con `false` se ignora y el PATCH no lo cambia), y la señal se salta un horario creado inactivo desde el admin (Paso 41).
+- `generate_slots_for_schedule` se salta cualquier momento en que el doctor ya tiene un slot no bloqueado, de cualquier horario, comparando rangos y no solo inicios: con 30 minutos de consulta, un horario 09:15–11:15 junto a una cita 10:00–10:30 solo abre 09:15 y 10:45. Sigue en dos queries, porque la búsqueda de los slots existentes ahora cubre toda la ventana del doctor y el traslape se compara en Python (Paso 41).
 
 ### Pendientes por decidir
 
 - **Notas editables en el admin** (detectado en el Paso 49): `MedicalNoteInline` deja editar el contenido de una nota y borrarla, y `MedicalNoteAdmin` también las borra, aunque la API las trata como inmutables. Decidido: se resuelve en el Paso 46 (#175), junto con decidir si se aceptan notas en citas canceladas o futuras.
 - **404 con `code: "error"`** (detectado en el Paso 50): un recurso que no existe responde `{"detail": "No Appointment matches the given query.", "code": "error"}`. `custom_exception_handler` toma el `code` de la excepción original (`Http404` de Django), que no tiene `default_code`, en vez del `NotFound` que DRF arma a partir de ella; con el `PermissionDenied` de Django pasaría lo mismo. Hallazgo bajo, para más adelante. Propuesta: leer el código del `ErrorDetail` de la respuesta (`not_found`, `permission_denied`) y documentarlo.
 - **Citas sin `?ordering=`** (detectado en el Paso 50): `AppointmentViewSet` solo tiene `DjangoFilterBackend`, así que la API ignora el parámetro y lista de la reserva más nueva a la más antigua. La guía lo documentaba como si existiera; ahora dice cómo funciona. Propuesta: agregar `OrderingFilter` con `created_at` y `slot__start_datetime`, si un cliente lo necesita.
+- **Cambiar la duración de consulta** (detectado en el Paso 41): desde el Paso 41 la generación no abre un slot que se traslape con otro no bloqueado del doctor. Si el admin cambia `consultation_duration`, los slots libres que ya existen, con la duración anterior, siguen ocupando sus horas y los nuevos no se abren hasta que esos pasen (hasta 28 días). Antes se creaban traslapados, con riesgo de doble reserva, así que es más seguro, pero el cambio tarda en verse. Propuesta, si hace falta: al guardar una duración distinta, bloquear los slots libres futuros del doctor y regenerarlos. Solo el admin cambia la duración.

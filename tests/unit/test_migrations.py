@@ -16,7 +16,12 @@ from django.utils import timezone
 from apps.appointments.models import Appointment, TimeSlot
 from apps.doctors.demo import DEMO_DOCTORS
 from apps.doctors.models import Doctor
-from tests.factories import AppointmentFactory, DoctorFactory, TimeSlotFactory
+from tests.factories import (
+    AppointmentFactory,
+    DoctorFactory,
+    ScheduleFactory,
+    TimeSlotFactory,
+)
 
 rebuild_slots = importlib.import_module(
     "apps.appointments.migrations.0002_rebuild_future_slots_in_local_time"
@@ -134,3 +139,63 @@ class TestSetDemoDoctorsTitle:
         }
 
         assert set(_demo_titles_migration().DRA_LICENSES) == demo_dra
+
+
+BLOCK_SLOTS_MIGRATION = "0005_block_free_slots_of_inactive_schedules"
+
+
+def _run_block_slots_migration() -> None:
+    state = MigrationLoader(None, ignore_no_migrations=True).project_state(
+        ("appointments", BLOCK_SLOTS_MIGRATION)
+    )
+    module = importlib.import_module(
+        f"apps.appointments.migrations.{BLOCK_SLOTS_MIGRATION}"
+    )
+    module.block_free_slots_of_inactive_schedules(state.apps, schema_editor=None)
+
+
+@pytest.mark.django_db
+class TestBlockFreeSlotsOfInactiveSchedules:
+    """Paso 41: schedules deactivated before deactivate_schedule existed left
+    their free future slots bookable. Only those are blocked."""
+
+    @pytest.fixture
+    def inactive(self):
+        return ScheduleFactory(is_active=False)
+
+    def test_blocks_a_free_future_slot_of_an_inactive_schedule(self, inactive):
+        slot = TimeSlotFactory(schedule=inactive, start_datetime=_in_days(3))
+
+        _run_block_slots_migration()
+
+        slot.refresh_from_db()
+        assert slot.status == TimeSlot.Status.BLOCKED
+
+    def test_keeps_a_reserved_slot(self, inactive):
+        slot = TimeSlotFactory(
+            schedule=inactive,
+            start_datetime=_in_days(3),
+            status=TimeSlot.Status.RESERVED,
+        )
+        AppointmentFactory(slot=slot)
+
+        _run_block_slots_migration()
+
+        slot.refresh_from_db()
+        assert slot.status == TimeSlot.Status.RESERVED
+
+    def test_keeps_a_past_slot(self, inactive):
+        slot = TimeSlotFactory(schedule=inactive, start_datetime=_in_days(-3))
+
+        _run_block_slots_migration()
+
+        slot.refresh_from_db()
+        assert slot.status == TimeSlot.Status.AVAILABLE
+
+    def test_keeps_the_slots_of_active_schedules(self):
+        slot = TimeSlotFactory(start_datetime=_in_days(3))
+
+        _run_block_slots_migration()
+
+        slot.refresh_from_db()
+        assert slot.status == TimeSlot.Status.AVAILABLE

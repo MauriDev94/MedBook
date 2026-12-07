@@ -85,12 +85,16 @@ class ScheduleCreateSerializer(serializers.ModelSerializer):
 
     Doctor is excluded: it is assigned automatically from request.user
     in perform_create(), so it cannot be overridden via the API body.
+    `is_active` is read-only: a schedule is created active and DELETE
+    deactivates it.
     """
 
     class Meta:
         model = Schedule
         fields = ["id", "day_of_week", "start_time", "end_time", "is_active"]
-        read_only_fields = ["id"]
+        # Paso 41: only DELETE deactivates, because it also blocks the free
+        # slots. A schedule created inactive used to open bookable slots.
+        read_only_fields = ["id", "is_active"]
 
     def validate(self, data):
         start = data.get("start_time") or getattr(self.instance, "start_time", None)
