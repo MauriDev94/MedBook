@@ -2,6 +2,7 @@ import datetime
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.utils import timezone, translation
@@ -18,6 +19,7 @@ from tests.factories import (
     AppointmentFactory,
     DoctorFactory,
     PatientFactory,
+    ScheduleFactory,
     SpecialtyFactory,
     TimeSlotFactory,
     UserFactory,
@@ -188,6 +190,60 @@ class TestDoctorModel:
         specialties = SpecialtyFactory.create_batch(3)
         doctor = DoctorFactory(specialties=specialties)
         assert doctor.specialties.count() == 3
+
+
+@pytest.mark.django_db
+class TestConsultationDuration:
+    """Paso 42: at least 5 minutes. With 0 slot generation never ended."""
+
+    @pytest.mark.parametrize("minutes", [4, 0, -30])
+    def test_validation_rejects_less_than_five_minutes(self, minutes):
+        """full_clean() is what the admin's form runs."""
+        doctor = DoctorFactory()
+        doctor.consultation_duration = minutes
+
+        with pytest.raises(ValidationError) as error:
+            doctor.full_clean()
+
+        assert "consultation_duration" in error.value.message_dict
+
+    def test_five_minutes_is_valid(self):
+        doctor = DoctorFactory(consultation_duration=5)
+
+        doctor.full_clean()
+
+    @pytest.mark.parametrize("minutes", [4, 0, -30])
+    def test_database_rejects_less_than_five_minutes(self, minutes):
+        doctor = DoctorFactory()
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Doctor.objects.filter(pk=doctor.pk).update(consultation_duration=minutes)
+
+
+@pytest.mark.django_db
+class TestScheduleUniqueStart:
+    """Paso 42: only active schedules must not share a start time."""
+
+    def test_two_active_schedules_cannot_start_at_the_same_time(self):
+        schedule = ScheduleFactory()
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            ScheduleFactory(
+                doctor=schedule.doctor,
+                day_of_week=schedule.day_of_week,
+                start_time=schedule.start_time,
+            )
+
+    def test_an_inactive_schedule_does_not_block_its_start_time(self):
+        old = ScheduleFactory(is_active=False)
+
+        new = ScheduleFactory(
+            doctor=old.doctor,
+            day_of_week=old.day_of_week,
+            start_time=old.start_time,
+        )
+
+        assert new.is_active
 
 
 class TestPatientModel:

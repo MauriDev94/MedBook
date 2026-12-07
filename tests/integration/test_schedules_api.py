@@ -4,7 +4,7 @@ Covers:
 - GET  /api/schedules/          → list (doctor = own; admin = all; patient = empty)
 - POST /api/schedules/          → create (doctor only; doctor auto-assigned)
 - GET  /api/schedules/{id}/     → retrieve
-- PATCH /api/schedules/{id}/    → partial update
+- PATCH/PUT /api/schedules/{id}/ → 405: schedules are never edited
 - DELETE /api/schedules/{id}/   → soft delete (is_active=False)
 """
 
@@ -192,6 +192,65 @@ class TestScheduleCreate:
         assert schedule.is_active is True
         assert TimeSlot.objects.filter(schedule=schedule).exists()
 
+    def test_end_before_start_is_an_end_time_error(self, api_client):
+        doctor = DoctorFactory()
+        api_client.force_authenticate(user=doctor.user)
+
+        response = api_client.post(
+            "/api/v1/schedules/",
+            {"day_of_week": 0, "start_time": "17:00", "end_time": "09:00"},
+            format="json",
+        )
+
+        assert "end_time" in response.data["field_errors"]
+
+    def test_overlapping_schedule_returns_400(self, api_client):
+        """Paso 42: 10:00–12:00 inside 09:00–13:00 on the same day."""
+        schedule = ScheduleFactory(
+            day_of_week=0, start_time=datetime.time(9, 0), end_time=datetime.time(13, 0)
+        )
+        api_client.force_authenticate(user=schedule.doctor.user)
+
+        response = api_client.post(
+            "/api/v1/schedules/",
+            {"day_of_week": 0, "start_time": "10:00", "end_time": "12:00"},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "start_time" in response.data["field_errors"]
+        assert Schedule.objects.filter(doctor=schedule.doctor).count() == 1
+
+    def test_contiguous_schedule_is_accepted(self, api_client):
+        schedule = ScheduleFactory(
+            day_of_week=0, start_time=datetime.time(9, 0), end_time=datetime.time(13, 0)
+        )
+        api_client.force_authenticate(user=schedule.doctor.user)
+
+        response = api_client.post(
+            "/api/v1/schedules/",
+            {"day_of_week": 0, "start_time": "13:00", "end_time": "15:00"},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
+    def test_deactivate_and_recreate_with_the_same_start(self, api_client):
+        """Paso 42: the unique start time only binds active schedules."""
+        schedule = ScheduleFactory(
+            day_of_week=0, start_time=datetime.time(9, 0), end_time=datetime.time(13, 0)
+        )
+        api_client.force_authenticate(user=schedule.doctor.user)
+
+        api_client.delete(f"/api/v1/schedules/{schedule.id}/")
+        response = api_client.post(
+            "/api/v1/schedules/",
+            {"day_of_week": 0, "start_time": "09:00", "end_time": "12:00"},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
     def test_unauthenticated_returns_401(self, api_client):
         response = api_client.post(
             "/api/v1/schedules/",
@@ -238,65 +297,28 @@ class TestScheduleRetrieve:
 
 @pytest.mark.django_db
 class TestScheduleUpdate:
-    """PATCH /api/schedules/{id}/ — partial update."""
+    """Schedules are created or deactivated, never edited (Paso 42, ADR 0005).
 
-    def test_doctor_updates_own_schedule(self, api_client):
-        doctor = DoctorFactory()
-        schedule = ScheduleFactory(doctor=doctor, start_time=datetime.time(9, 0))
+    A PATCH of the hours left the old slots bookable and the new hours
+    without slots; changing hours means DELETE and a new POST.
+    """
 
-        api_client.force_authenticate(user=doctor.user)
-        response = api_client.patch(
+    @pytest.mark.parametrize("method", ["patch", "put"])
+    @pytest.mark.parametrize("role", ["doctor", "admin"])
+    def test_editing_is_not_allowed(self, api_client, method, role):
+        schedule = ScheduleFactory(start_time=datetime.time(9, 0))
+        user = schedule.doctor.user if role == "doctor" else UserFactory(role="admin")
+
+        api_client.force_authenticate(user=user)
+        response = getattr(api_client, method)(
             f"/api/v1/schedules/{schedule.id}/",
-            {"start_time": "10:00"},
+            {"start_time": "10:00", "is_active": False},
             format="json",
         )
 
-        assert response.status_code == status.HTTP_200_OK
+        assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
         schedule.refresh_from_db()
-        assert schedule.start_time == datetime.time(10, 0)
-
-    def test_doctor_cannot_update_other_doctors_schedule(self, api_client):
-        doctor_a = DoctorFactory()
-        doctor_b = DoctorFactory()
-        schedule_b = ScheduleFactory(doctor=doctor_b)
-
-        api_client.force_authenticate(user=doctor_a.user)
-        response = api_client.patch(
-            f"/api/v1/schedules/{schedule_b.id}/",
-            {"start_time": "10:00"},
-            format="json",
-        )
-
-        assert response.status_code == status.HTTP_404_NOT_FOUND
-
-    def test_admin_updates_any_schedule(self, api_client):
-        admin = UserFactory(role="admin")
-        schedule = ScheduleFactory()
-
-        api_client.force_authenticate(user=admin)
-        response = api_client.patch(
-            f"/api/v1/schedules/{schedule.id}/",
-            {"end_time": "18:00"},
-            format="json",
-        )
-
-        assert response.status_code == status.HTTP_200_OK
-        schedule.refresh_from_db()
-        assert schedule.end_time == datetime.time(18, 0)
-
-    def test_is_active_cannot_be_patched(self, api_client):
-        """Deactivating goes through DELETE, which blocks the free slots (Paso 41)."""
-        doctor = DoctorFactory()
-        schedule = ScheduleFactory(doctor=doctor)
-
-        api_client.force_authenticate(user=doctor.user)
-        api_client.patch(
-            f"/api/v1/schedules/{schedule.id}/",
-            {"is_active": False},
-            format="json",
-        )
-
-        schedule.refresh_from_db()
+        assert schedule.start_time == datetime.time(9, 0)
         assert schedule.is_active is True
 
 

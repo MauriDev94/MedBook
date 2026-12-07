@@ -584,6 +584,8 @@ class TestGenerateSlotsForSchedule:
         from apps.doctors.models import Schedule
 
         schedule = ScheduleFactory(day_of_week=Schedule.DayOfWeek.MONDAY)
+        # The post_save signal already made four weeks (Paso 42).
+        TimeSlot.objects.filter(schedule=schedule).delete()
         slots = services.generate_slots_for_schedule(schedule, days_ahead=14)
         assert len(slots) > 0
         for slot in slots:
@@ -597,6 +599,8 @@ class TestGenerateSlotsForSchedule:
             start_time=datetime.time(9, 0),
             end_time=datetime.time(11, 0),
         )
+        # The post_save signal already made four weeks (Paso 42).
+        TimeSlot.objects.filter(schedule=schedule).delete()
         slots = services.generate_slots_for_schedule(schedule, days_ahead=14)
         assert len(slots) > 0
         for slot in slots:
@@ -610,6 +614,8 @@ class TestGenerateSlotsForSchedule:
 
         schedule = ScheduleFactory()
         duration = schedule.doctor.consultation_duration
+        # The post_save signal already made four weeks (Paso 42).
+        TimeSlot.objects.filter(schedule=schedule).delete()
         slots = services.generate_slots_for_schedule(schedule, days_ahead=14)
         assert len(slots) > 0
         for slot in slots:
@@ -653,6 +659,15 @@ class TestGenerateSlotsForSchedule:
         slots = services.generate_slots_for_schedule(schedule, days_ahead=14)
         assert isinstance(slots, list)
         assert all(isinstance(s, TimeSlot) for s in slots)
+
+    @pytest.mark.parametrize("minutes", [0, -30])
+    def test_a_duration_that_is_not_positive_generates_nothing(self, db, minutes):
+        """It used to loop forever and hang the boot (Paso 42). The database
+        now refuses these values, so the duration is only set in memory."""
+        schedule = ScheduleFactory()
+        schedule.doctor.consultation_duration = minutes
+
+        assert services.generate_slots_for_schedule(schedule, days_ahead=14) == []
 
     def test_zero_days_ahead_returns_empty(self, db):
         """days_ahead=0 generates no slots."""
