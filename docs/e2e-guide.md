@@ -772,5 +772,5 @@ curl -s http://localhost:8000/api/appointments/00000000-0000-0000-0000-000000000
 | Crear nota | POST /api/appointments/{id}/notes/ | Doctor dueño | 201 |
 | Ver notas | GET /api/appointments/{id}/notes/ | Paciente | 403 |
 | Ver notas | GET /api/appointments/{id}/notes/ | Otro doctor | 404 |
-| Eliminar cita | DELETE /api/appointments/{id}/ | Admin | 204 |
-| Eliminar cita | DELETE /api/appointments/{id}/ | Paciente | 403 |
+| Cancelar cita | POST /api/appointments/{id}/cancel/ | Admin | 200 |
+| Eliminar cita | DELETE /api/appointments/{id}/ | Cualquiera | 405 |

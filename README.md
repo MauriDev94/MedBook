@@ -3,7 +3,7 @@
 > REST API for medical appointment booking — Django 5.2 LTS + DRF 3.18  
 > Portfolio project built with TDD: appointment state machine, object-level RBAC and race-safe booking.
 
-[![Tests](https://img.shields.io/badge/tests-722%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-726%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -116,12 +116,14 @@ pending ──────────► confirmed ─────────�
 
 Valid transitions:
 - `pending → confirmed` (doctor confirms)
-- `pending → cancelled` (patient or doctor cancels, before the slot starts)
+- `pending → cancelled` (patient, doctor or admin cancels, before the slot starts)
 - `confirmed → completed` (doctor marks complete)
-- `confirmed → cancelled` (patient or doctor cancels, before the slot starts)
+- `confirmed → cancelled` (patient, doctor or admin cancels, before the slot starts)
 - `confirmed → no_show` (doctor marks no-show)
 
 Any other transition raises `InvalidTransition` (a `ValueError`), which the API answers with 400. Once its slot has started, nobody can cancel an appointment: the doctor closes it as completed or no-show.
+
+Appointments are never deleted: the API has no DELETE (405), the Django admin cannot delete them, and their medical notes are protected (`on_delete=PROTECT`). An admin fixes a mistaken appointment by cancelling it, which frees its slot and keeps its history.
 
 ---
 
@@ -169,9 +171,9 @@ Datetimes: ISO 8601 in Chilean time with its offset, e.g. `2026-01-14T09:00:00-0
 | POST | `/api/v1/appointments/` | Book appointment | Patient |
 | GET | `/api/v1/appointments/{id}/` | Detail | Owner/Admin |
 | PATCH | `/api/v1/appointments/{id}/` | Update reason | Owner/Admin |
-| DELETE | `/api/v1/appointments/{id}/` | Hard delete | Admin |
+| DELETE | `/api/v1/appointments/{id}/` | Not allowed (405): appointments are cancelled, never deleted | — |
 | POST | `/api/v1/appointments/{id}/confirm/` | Confirm (pending → confirmed) | Doctor (owner) |
-| POST | `/api/v1/appointments/{id}/cancel/` | Cancel, until the slot starts (afterwards 400) | Patient or Doctor (owner) |
+| POST | `/api/v1/appointments/{id}/cancel/` | Cancel, until the slot starts (afterwards 400) | Patient or Doctor (owner), Admin |
 | POST | `/api/v1/appointments/{id}/complete/` | Complete (confirmed → completed) | Doctor (owner) |
 | POST | `/api/v1/appointments/{id}/no_show/` | Mark no-show (confirmed → no_show) | Doctor (owner) |
 
@@ -231,7 +233,7 @@ Role checks live in `apps/core/roles.py` (`is_patient`, `is_doctor`, `is_admin`)
 |---|---|---|
 | `IsDoctor` | `user.role == 'doctor'` | Schedule create |
 | `IsPatient` | `user.role == 'patient'` | Appointment create |
-| `IsAdminRole` | `user.role == 'admin'` | Appointment delete |
+| `IsAdminRole` | `user.role == 'admin'` | cancel |
 | `IsDoctorOfAppointment` | `appointment.doctor == user.doctor_profile` | confirm / complete / no_show / cancel |
 | `IsPatientOfAppointment` | `appointment.patient == user.patient_profile` | cancel |
 
