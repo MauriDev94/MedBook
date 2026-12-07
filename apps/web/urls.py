@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.web.views import (
     AppointmentDetailView,
+    AgendaView,
     AppointmentListView,
     BookSlotView,
     CancelAppointmentView,
@@ -9,7 +10,6 @@ from apps.web.views import (
     DoctorDetailView,
     DoctorListView,
     HomeView,
-    PanelView,
     SignupView,
     WebLoginView,
     WebLogoutView,
@@ -27,7 +27,7 @@ urlpatterns = [
         DemoDoctorLoginView.as_view(),
         name="demo_doctor_login",
     ),
-    path("panel/", PanelView.as_view(), name="panel"),
+    path("panel/", AgendaView.as_view(), name="panel"),
     path("doctors/", DoctorListView.as_view(), name="doctor_list"),
     path("doctors/<uuid:pk>/", DoctorDetailView.as_view(), name="doctor_detail"),
     path("slots/<uuid:pk>/book/", BookSlotView.as_view(), name="book_slot"),

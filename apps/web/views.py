@@ -25,6 +25,9 @@ from apps.appointments.services import (
     appointments_visible_to,
     cancel_appointment,
     create_appointment,
+    list_appointments_after_today,
+    list_appointments_before_today,
+    list_appointments_today,
     list_past_appointments,
     list_time_slots,
     list_upcoming_appointments,
@@ -44,9 +47,9 @@ from apps.doctors.services import (
 from apps.users.services import register_patient
 from apps.web.forms import BookingForm, LoginForm, SignupForm
 from apps.web.mixins import (
+    DoctorRequiredMixin,
     HtmxPartialMixin,
     PatientRequiredMixin,
-    StaffRequiredMixin,
     ThrottleMixin,
 )
 
@@ -56,10 +59,13 @@ audit_logger = logging.getLogger("medbook.audit")
 def landing_url_for(user) -> str:
     """Where a user lands after logging in or signing up.
 
-    Doctors and admins go to the panel notice until their panel exists.
+    Doctors go to their agenda; admins run the clinic from the Django admin
+    (ADR 0005).
     """
-    if is_doctor(user) or is_admin(user):
+    if is_doctor(user):
         return reverse("web:panel")
+    if is_admin(user):
+        return reverse("admin:index")
     return reverse("web:home")
 
 
@@ -160,10 +166,34 @@ class SignupView(ThrottleMixin, FormView):
         return redirect(landing_url_for(user))
 
 
-class PanelView(StaffRequiredMixin, TemplateView):
-    """GET /panel/ — doctors and admins: their panel arrives in a later sprint."""
+class AgendaView(DoctorRequiredMixin, HtmxPartialMixin, ListView):
+    """GET /panel/ — the doctor's agenda: today, upcoming or past (ADR 0005).
 
-    template_name = "web/panel.html"
+    `?tab=upcoming` lists from tomorrow on, `?tab=past` before today, and
+    anything else today, by Chilean date. The tabs and the pagination swap
+    only the list (HTMX).
+    """
+
+    template_name = "web/panel/agenda.html"
+    partial_template_name = "web/panel/partials/agenda_list.html"
+    context_object_name = "appointments"
+    paginate_by = 20
+    tabs = {
+        "today": list_appointments_today,
+        "upcoming": list_appointments_after_today,
+        "past": list_appointments_before_today,
+    }
+
+    @property
+    def tab(self) -> str:
+        tab = self.request.GET.get("tab")
+        return tab if tab in self.tabs else "today"
+
+    def get_queryset(self):
+        return self.tabs[self.tab](self.request.user)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(tab=self.tab, **kwargs)
 
 
 class DoctorListView(PatientRequiredMixin, HtmxPartialMixin, ListView):
