@@ -1,7 +1,8 @@
 # MedBook — Guía de Pruebas E2E
 
 > Paso a paso para probar TODOS los flujos de la API.  
-> Usa curl o el Swagger UI en http://localhost:8000/api/docs/
+> Usa curl o el Swagger UI en http://localhost:8000/api/docs/  
+> Todas las rutas de la API van bajo `/api/v1/`. Las respuestas de ejemplo son las que da la API hoy (verificadas el 2026-12-07); los ids y las fechas cambian.
 
 ---
 
@@ -29,7 +30,7 @@ Admin: **http://localhost:8000/admin/**
 
 ## Paso 0 — Crear datos de prueba
 
-Los usuarios no se crean vía API (no hay endpoint de registro público). Se crean desde Django Admin o desde la shell.
+Los pacientes se registran solos, por la API (`POST /api/v1/users/register/`, ver 0.4) o en la web (`/signup/`). Doctores y admins no tienen registro público: se crean desde Django Admin o desde la shell.
 
 Las contraseñas de prueba se generan al vuelo y quedan en variables de entorno de tu terminal; nunca se escriben en el repo:
 
@@ -122,6 +123,17 @@ exit()
 
 O también puedes crear el horario desde el **Admin** en http://localhost:8000/admin/doctors/schedule/
 
+### 0.4 Registrar un paciente por la API (alternativa a la shell)
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/users/register/ \
+  -H "Content-Type: application/json" \
+  -d "{\"email\": \"juan.perez@gmail.com\", \"password\": \"$PATIENT_PASSWORD\", \"first_name\": \"Juan\", \"last_name\": \"Pérez\"}" \
+  | python -m json.tool
+```
+
+**Respuesta esperada:** `201 Created` con el perfil (`id`, `email`, `role: "patient"`, `full_name`, …), sin tokens: después se hace login. Un email ya usado, en cualquier combinación de mayúsculas, responde 400. Máximo 10 registros por hora por IP.
+
 ---
 
 ## Flujo 1 — Autenticación
@@ -129,7 +141,7 @@ O también puedes crear el horario desde el **Admin** en http://localhost:8000/a
 ### 1.1 Login
 
 ```bash
-curl -s -X POST http://localhost:8000/api/token/ \
+curl -s -X POST http://localhost:8000/api/v1/token/ \
   -H "Content-Type: application/json" \
   -d "{\"email\": \"dr.garcia@medbook.com\", \"password\": \"$DOCTOR_PASSWORD\"}" \
   | python -m json.tool
@@ -138,18 +150,18 @@ curl -s -X POST http://localhost:8000/api/token/ \
 **Respuesta esperada:**
 ```json
 {
-  "access": "eyJhbGci...",
   "refresh": "eyJhbGci...",
-  "role": "doctor",
-  "email": "dr.garcia@medbook.com"
+  "access": "eyJhbGci..."
 }
 ```
+
+El rol, el email y el nombre no vienen en el cuerpo: van como claims dentro del JWT (`role`, `email`, `full_name`).
 
 Guarda el `access` token — lo usarás en todos los requests.
 
 ```bash
 # Guardar en variable (Linux/Mac)
-TOKEN=$(curl -s -X POST http://localhost:8000/api/token/ \
+TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/token/ \
   -H "Content-Type: application/json" \
   -d "{\"email\": \"dr.garcia@medbook.com\", \"password\": \"$DOCTOR_PASSWORD\"}" \
   | python -c "import sys,json; print(json.load(sys.stdin)['access'])")
@@ -160,7 +172,7 @@ echo "Token: $TOKEN"
 ### 1.2 Ver perfil
 
 ```bash
-curl -s http://localhost:8000/api/users/me/ \
+curl -s http://localhost:8000/api/v1/users/me/ \
   -H "Authorization: Bearer $TOKEN" \
   | python -m json.tool
 ```
@@ -181,7 +193,7 @@ curl -s http://localhost:8000/api/users/me/ \
 ### 1.3 Actualizar perfil
 
 ```bash
-curl -s -X PATCH http://localhost:8000/api/users/me/ \
+curl -s -X PATCH http://localhost:8000/api/v1/users/me/ \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"first_name": "Carlos Eduardo"}' \
@@ -193,7 +205,7 @@ curl -s -X PATCH http://localhost:8000/api/users/me/ \
 ```bash
 REFRESH_TOKEN="eyJhbGci..."  # tu refresh token
 
-curl -s -X POST http://localhost:8000/api/token/blacklist/ \
+curl -s -X POST http://localhost:8000/api/v1/token/blacklist/ \
   -H "Content-Type: application/json" \
   -d "{\"refresh\": \"$REFRESH_TOKEN\"}"
 ```
@@ -206,7 +218,7 @@ curl -s -X POST http://localhost:8000/api/token/blacklist/ \
 # Después de 5 intentos fallidos en menos de 1 minuto:
 for i in $(seq 1 6); do
   echo "Intento $i:"
-  curl -s -X POST http://localhost:8000/api/token/ \
+  curl -s -X POST http://localhost:8000/api/v1/token/ \
     -H "Content-Type: application/json" \
     -d "{\"email\": \"nadie@test.com\", \"password\": \"$RANDOM$RANDOM\"}" \
     -w "  → HTTP %{http_code}\n" -o /dev/null
@@ -222,7 +234,7 @@ done
 ### 2.1 Listar especialidades
 
 ```bash
-curl -s http://localhost:8000/api/specialties/ \
+curl -s http://localhost:8000/api/v1/specialties/ \
   -H "Authorization: Bearer $TOKEN" \
   | python -m json.tool
 ```
@@ -242,7 +254,7 @@ curl -s http://localhost:8000/api/specialties/ \
 ### 2.2 Listar doctores
 
 ```bash
-curl -s http://localhost:8000/api/doctors/ \
+curl -s http://localhost:8000/api/v1/doctors/ \
   -H "Authorization: Bearer $TOKEN" \
   | python -m json.tool
 ```
@@ -250,7 +262,7 @@ curl -s http://localhost:8000/api/doctors/ \
 ### 2.3 Filtrar por especialidad
 
 ```bash
-curl -s "http://localhost:8000/api/doctors/?specialty=cardiology" \
+curl -s "http://localhost:8000/api/v1/doctors/?specialty=cardiology" \
   -H "Authorization: Bearer $TOKEN" \
   | python -m json.tool
 ```
@@ -261,21 +273,37 @@ curl -s "http://localhost:8000/api/doctors/?specialty=cardiology" \
 # Necesitas el ID del doctor
 DOCTOR_ID="uuid-del-doctor-aqui"
 
-curl -s "http://localhost:8000/api/doctors/$DOCTOR_ID/available-slots/" \
+curl -s "http://localhost:8000/api/v1/doctors/$DOCTOR_ID/available-slots/" \
   -H "Authorization: Bearer $TOKEN" \
   | python -m json.tool
 
 # Especificar ventana de días (default: 7)
-curl -s "http://localhost:8000/api/doctors/$DOCTOR_ID/available-slots/?days=14" \
+curl -s "http://localhost:8000/api/v1/doctors/$DOCTOR_ID/available-slots/?days=14" \
   -H "Authorization: Bearer $TOKEN" \
   | python -m json.tool
 ```
+
+**Respuesta esperada:** una lista sin paginar, solo con los slots libres que no han empezado. Las horas vienen en hora de Chile, con su offset (ADR 0003):
+```json
+[
+  {
+    "id": "uuid-del-slot",
+    "doctor_id": "uuid-del-doctor",
+    "start_datetime": "2026-12-08T10:00:00-03:00",
+    "end_datetime": "2026-12-08T10:30:00-03:00",
+    "status": "available"
+  },
+  ...
+]
+```
+
+Guarda el `id` de un slot — lo usarás para crear la cita. Un doctor cuya cuenta está desactivada responde 404, igual que en la web.
 
 ### 2.5 Verificar validación de ?days=
 
 ```bash
 # ?days= con valor no numérico debe devolver 400
-curl -s "http://localhost:8000/api/doctors/$DOCTOR_ID/available-slots/?days=abc" \
+curl -s "http://localhost:8000/api/v1/doctors/$DOCTOR_ID/available-slots/?days=abc" \
   -H "Authorization: Bearer $TOKEN" \
   | python -m json.tool
 ```
@@ -291,23 +319,6 @@ curl -s "http://localhost:8000/api/doctors/$DOCTOR_ID/available-slots/?days=abc"
 }
 ```
 
-**Respuesta esperada:**
-```json
-{
-  "count": 14,
-  "results": [
-    {
-      "id": "uuid-del-slot",
-      "start_datetime": "2025-06-09T09:00:00Z",
-      "end_datetime": "2025-06-09T09:30:00Z",
-      "status": "available"
-    },
-    ...
-  ]
-}
-```
-
-Guarda el `id` de un slot — lo usarás para crear la cita.
 
 ---
 
@@ -319,7 +330,7 @@ Guarda el `id` de un slot — lo usarás para crear la cita.
 # Loguéate como doctor primero
 DOCTOR_TOKEN="..."
 
-curl -s -X POST http://localhost:8000/api/schedules/ \
+curl -s -X POST http://localhost:8000/api/v1/schedules/ \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -331,12 +342,12 @@ curl -s -X POST http://localhost:8000/api/schedules/ \
   | python -m json.tool
 ```
 
-**Respuesta esperada:** `201 Created` con el schedule creado. En la consola del servidor vas a ver el signal generando los slots.
+**Respuesta esperada:** `201 Created` con `id`, `day_of_week`, `start_time`, `end_time` e `is_active`. El signal genera los slots de los próximos 7 días sin escribir nada en la consola; se ven en 2.4.
 
 ### 3.2 Listar horarios propios
 
 ```bash
-curl -s http://localhost:8000/api/schedules/ \
+curl -s http://localhost:8000/api/v1/schedules/ \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   | python -m json.tool
 ```
@@ -346,7 +357,7 @@ curl -s http://localhost:8000/api/schedules/ \
 ```bash
 SCHEDULE_ID="uuid-del-schedule"
 
-curl -s -X DELETE "http://localhost:8000/api/schedules/$SCHEDULE_ID/" \
+curl -s -X DELETE "http://localhost:8000/api/v1/schedules/$SCHEDULE_ID/" \
   -H "Authorization: Bearer $DOCTOR_TOKEN"
 # 204 No Content — el schedule queda con is_active=False
 ```
@@ -356,7 +367,7 @@ curl -s -X DELETE "http://localhost:8000/api/schedules/$SCHEDULE_ID/" \
 ```bash
 PATIENT_TOKEN="..."  # token del paciente
 
-curl -s -X POST http://localhost:8000/api/schedules/ \
+curl -s -X POST http://localhost:8000/api/v1/schedules/ \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"day_of_week": 1, "start_time": "09:00:00", "end_time": "12:00:00"}' \
@@ -371,7 +382,7 @@ curl -s -X POST http://localhost:8000/api/schedules/ \
 ### 4.1 Login como paciente
 
 ```bash
-PATIENT_TOKEN=$(curl -s -X POST http://localhost:8000/api/token/ \
+PATIENT_TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/token/ \
   -H "Content-Type: application/json" \
   -d "{\"email\": \"juan.perez@gmail.com\", \"password\": \"$PATIENT_PASSWORD\"}" \
   | python -c "import sys,json; print(json.load(sys.stdin)['access'])")
@@ -382,7 +393,7 @@ PATIENT_TOKEN=$(curl -s -X POST http://localhost:8000/api/token/ \
 ```bash
 SLOT_ID="uuid-del-slot-disponible"  # obtenido en 2.4
 
-curl -s -X POST http://localhost:8000/api/appointments/ \
+curl -s -X POST http://localhost:8000/api/v1/appointments/ \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{
@@ -396,12 +407,20 @@ curl -s -X POST http://localhost:8000/api/appointments/ \
 ```json
 {
   "id": "uuid-de-la-cita",
-  "patient": {...},
-  "doctor": {...},
-  "slot": {...},
+  "patient_name": "Juan Pérez",
+  "doctor_name": "Carlos García",
+  "slot": {
+    "id": "uuid-del-slot",
+    "doctor_id": "uuid-del-doctor",
+    "start_datetime": "2026-12-08T10:00:00-03:00",
+    "end_datetime": "2026-12-08T10:30:00-03:00",
+    "status": "reserved"
+  },
   "reason": "Dolor de pecho intermitente hace 3 días",
   "status": "pending",
-  "created_at": "..."
+  "can_cancel": true,
+  "created_at": "...",
+  "updated_at": "..."
 }
 ```
 
@@ -416,7 +435,7 @@ APPOINTMENT_ID="uuid-de-la-cita-recien-creada"
 ### 4.4 Ver la cita creada
 
 ```bash
-curl -s "http://localhost:8000/api/appointments/$APPOINTMENT_ID/" \
+curl -s "http://localhost:8000/api/v1/appointments/$APPOINTMENT_ID/" \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   | python -m json.tool
 ```
@@ -424,7 +443,7 @@ curl -s "http://localhost:8000/api/appointments/$APPOINTMENT_ID/" \
 ### 4.5 Intentar reservar el mismo slot (debe fallar)
 
 ```bash
-curl -s -X POST http://localhost:8000/api/appointments/ \
+curl -s -X POST http://localhost:8000/api/v1/appointments/ \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{\"slot\": \"$SLOT_ID\", \"reason\": \"Otro intento\"}" \
@@ -446,7 +465,7 @@ curl -s -X POST http://localhost:8000/api/appointments/ \
 ### 5.1 Confirmar cita (como doctor)
 
 ```bash
-curl -s -X POST "http://localhost:8000/api/appointments/$APPOINTMENT_ID/confirm/" \
+curl -s -X POST "http://localhost:8000/api/v1/appointments/$APPOINTMENT_ID/confirm/" \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   | python -m json.tool
 ```
@@ -465,7 +484,7 @@ Email de confirmación al paciente aparece en consola del servidor.
 ### 5.2 Verificar que el paciente no puede confirmar
 
 ```bash
-curl -s -X POST "http://localhost:8000/api/appointments/$APPOINTMENT_ID/confirm/" \
+curl -s -X POST "http://localhost:8000/api/v1/appointments/$APPOINTMENT_ID/confirm/" \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   -w "\nHTTP %{http_code}"
 # Esperado: HTTP 403
@@ -474,7 +493,7 @@ curl -s -X POST "http://localhost:8000/api/appointments/$APPOINTMENT_ID/confirm/
 ### 5.3 Marcar como completada
 
 ```bash
-curl -s -X POST "http://localhost:8000/api/appointments/$APPOINTMENT_ID/complete/" \
+curl -s -X POST "http://localhost:8000/api/v1/appointments/$APPOINTMENT_ID/complete/" \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   | python -m json.tool
 ```
@@ -484,7 +503,7 @@ curl -s -X POST "http://localhost:8000/api/appointments/$APPOINTMENT_ID/complete
 ### 5.4 Intentar cancelar una cita completada (debe fallar)
 
 ```bash
-curl -s -X POST "http://localhost:8000/api/appointments/$APPOINTMENT_ID/cancel/" \
+curl -s -X POST "http://localhost:8000/api/v1/appointments/$APPOINTMENT_ID/cancel/" \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   | python -m json.tool
 ```
@@ -492,8 +511,8 @@ curl -s -X POST "http://localhost:8000/api/appointments/$APPOINTMENT_ID/cancel/"
 **Respuesta esperada:** `400 Bad Request`
 ```json
 {
-  "detail": "Cannot cancel appointment in status 'completed'.",
-  "code": "error"
+  "detail": "Cannot cancel appointment with status 'completed'.",
+  "code": "validation_error"
 }
 ```
 
@@ -507,7 +526,7 @@ curl -s -X POST "http://localhost:8000/api/appointments/$APPOINTMENT_ID/cancel/"
 # Necesitas un slot diferente — obtén uno nuevo
 NEW_SLOT_ID="otro-slot-disponible"
 
-curl -s -X POST http://localhost:8000/api/appointments/ \
+curl -s -X POST http://localhost:8000/api/v1/appointments/ \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{\"slot\": \"$NEW_SLOT_ID\", \"reason\": \"Chequeo de rutina\"}" \
@@ -519,7 +538,7 @@ NEW_APPOINTMENT_ID="uuid-nueva-cita"
 ### 6.2 Paciente cancela su propia cita
 
 ```bash
-curl -s -X POST "http://localhost:8000/api/appointments/$NEW_APPOINTMENT_ID/cancel/" \
+curl -s -X POST "http://localhost:8000/api/v1/appointments/$NEW_APPOINTMENT_ID/cancel/" \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   | python -m json.tool
 ```
@@ -529,9 +548,9 @@ curl -s -X POST "http://localhost:8000/api/appointments/$NEW_APPOINTMENT_ID/canc
 ### 6.3 Verificar que el slot quedó disponible de nuevo
 
 ```bash
-curl -s "http://localhost:8000/api/doctors/$DOCTOR_ID/available-slots/" \
+curl -s "http://localhost:8000/api/v1/doctors/$DOCTOR_ID/available-slots/" \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
-  | python -c "import sys,json; slots = json.load(sys.stdin)['results']; print([s['id'] for s in slots if s['id'] == '$NEW_SLOT_ID'])"
+  | python -c "import sys,json; print([s['id'] for s in json.load(sys.stdin) if s['id'] == '$NEW_SLOT_ID'])"
 # El slot cancelado debe aparecer en la lista
 ```
 
@@ -541,7 +560,7 @@ curl -s "http://localhost:8000/api/doctors/$DOCTOR_ID/available-slots/" \
 # Necesitas una cita en status "confirmed"
 CONFIRMED_APPOINTMENT_ID="uuid-cita-confirmada"
 
-curl -s -X POST "http://localhost:8000/api/appointments/$CONFIRMED_APPOINTMENT_ID/no_show/" \
+curl -s -X POST "http://localhost:8000/api/v1/appointments/$CONFIRMED_APPOINTMENT_ID/no-show/" \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   | python -m json.tool
 # status: "no_show"
@@ -557,7 +576,7 @@ curl -s -X POST "http://localhost:8000/api/appointments/$CONFIRMED_APPOINTMENT_I
 # Necesitas una cita completada o confirmada
 COMPLETED_APPOINTMENT_ID="uuid-cita-completada"
 
-curl -s -X POST "http://localhost:8000/api/appointments/$COMPLETED_APPOINTMENT_ID/notes/" \
+curl -s -X POST "http://localhost:8000/api/v1/appointments/$COMPLETED_APPOINTMENT_ID/notes/" \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -579,7 +598,7 @@ curl -s -X POST "http://localhost:8000/api/appointments/$COMPLETED_APPOINTMENT_I
 ### 7.2 Listar notas de la cita
 
 ```bash
-curl -s "http://localhost:8000/api/appointments/$COMPLETED_APPOINTMENT_ID/notes/" \
+curl -s "http://localhost:8000/api/v1/appointments/$COMPLETED_APPOINTMENT_ID/notes/" \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   | python -m json.tool
 ```
@@ -587,7 +606,7 @@ curl -s "http://localhost:8000/api/appointments/$COMPLETED_APPOINTMENT_ID/notes/
 ### 7.3 Verificar que paciente NO puede ver notas
 
 ```bash
-curl -s "http://localhost:8000/api/appointments/$COMPLETED_APPOINTMENT_ID/notes/" \
+curl -s "http://localhost:8000/api/v1/appointments/$COMPLETED_APPOINTMENT_ID/notes/" \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   -w "\nHTTP %{http_code}"
 # Esperado: HTTP 403
@@ -598,7 +617,7 @@ curl -s "http://localhost:8000/api/appointments/$COMPLETED_APPOINTMENT_ID/notes/
 ```bash
 OTHER_DOCTOR_TOKEN="..."  # token de otro doctor
 
-curl -s "http://localhost:8000/api/appointments/$COMPLETED_APPOINTMENT_ID/notes/" \
+curl -s "http://localhost:8000/api/v1/appointments/$COMPLETED_APPOINTMENT_ID/notes/" \
   -H "Authorization: Bearer $OTHER_DOCTOR_TOKEN" \
   -w "\nHTTP %{http_code}"
 # Esperado: HTTP 404 (no sabe que la cita existe)
@@ -612,12 +631,12 @@ curl -s "http://localhost:8000/api/appointments/$COMPLETED_APPOINTMENT_ID/notes/
 
 ```bash
 # Como paciente — solo ve las propias
-curl -s "http://localhost:8000/api/appointments/?status=pending" \
+curl -s "http://localhost:8000/api/v1/appointments/?status=pending" \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   | python -m json.tool
 
 # Como admin — ve todas las pending
-curl -s "http://localhost:8000/api/appointments/?status=pending" \
+curl -s "http://localhost:8000/api/v1/appointments/?status=pending" \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   | python -m json.tool
 ```
@@ -625,7 +644,7 @@ curl -s "http://localhost:8000/api/appointments/?status=pending" \
 ### 8.2 Filtrar por rango de fechas
 
 ```bash
-curl -s "http://localhost:8000/api/appointments/?date_from=2025-06-01&date_to=2025-06-30" \
+curl -s "http://localhost:8000/api/v1/appointments/?date_from=2025-06-01&date_to=2025-06-30" \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   | python -m json.tool
 ```
@@ -634,7 +653,7 @@ curl -s "http://localhost:8000/api/appointments/?date_from=2025-06-01&date_to=20
 
 ```bash
 # 0=lunes, 1=martes, ... 6=domingo
-curl -s "http://localhost:8000/api/schedules/?day_of_week=0" \
+curl -s "http://localhost:8000/api/v1/schedules/?day_of_week=0" \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   | python -m json.tool
 ```
@@ -642,31 +661,14 @@ curl -s "http://localhost:8000/api/schedules/?day_of_week=0" \
 ### 8.4 Filtrar doctores por especialidad
 
 ```bash
-curl -s "http://localhost:8000/api/doctors/?specialty=cardiology" \
+curl -s "http://localhost:8000/api/v1/doctors/?specialty=cardiology" \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   | python -m json.tool
 ```
 
-### 8.5 Ordenar citas (ordering)
+### 8.5 Orden de las citas
 
-```bash
-# Citas ordenadas por fecha de creación (más nuevas primero)
-curl -s "http://localhost:8000/api/appointments/?ordering=-created_at" \
-  -H "Authorization: Bearer $DOCTOR_TOKEN" \
-  | python -m json.tool
-
-# Citas ordenadas por fecha del slot (más próximas primero)
-curl -s "http://localhost:8000/api/appointments/?ordering=slot__start_datetime" \
-  -H "Authorization: Bearer $DOCTOR_TOKEN" \
-  | python -m json.tool
-
-# Combinar filtro + ordering
-curl -s "http://localhost:8000/api/appointments/?status=pending&ordering=slot__start_datetime" \
-  -H "Authorization: Bearer $DOCTOR_TOKEN" \
-  | python -m json.tool
-```
-
-El prefijo `-` invierte el orden (descendente). Campos disponibles: `created_at`, `slot__start_datetime`.
+La lista de citas viene de la reserva más nueva a la más antigua (`-created_at`). La API de citas no acepta `?ordering=`: el parámetro se ignora. Los doctores sí se pueden ordenar (`/api/v1/doctors/?ordering=consultation_duration` o `user__last_name`); sin el parámetro, vienen por apellido y nombre, como en la web.
 
 ---
 
@@ -680,6 +682,7 @@ Abre http://localhost:8000/admin/ con el superusuario (`admin@medbook.com`).
 - Los badges de status tienen colores (pending=amarillo, confirmed=verde, cancelled=rojo, completed=azul)
 - El bulk action "Mark as no-show" solo afecta citas en status `confirmed`
 - Las notas médicas aparecen como inline bajo cada cita
+- No hay botón ni acción para eliminar citas: se cancelan (Paso 49)
 
 **Doctors:**
 - Los schedules del doctor aparecen como inline en la edición del doctor
@@ -697,7 +700,7 @@ Todos los errores siguen el formato `{detail, code, [field_errors]}`.
 ### Error de validación de campo
 
 ```bash
-curl -s -X POST http://localhost:8000/api/schedules/ \
+curl -s -X POST http://localhost:8000/api/v1/schedules/ \
   -H "Authorization: Bearer $DOCTOR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"day_of_week": 0, "start_time": "17:00:00", "end_time": "09:00:00"}' \
@@ -718,7 +721,7 @@ curl -s -X POST http://localhost:8000/api/schedules/ \
 ### Error de autenticación
 
 ```bash
-curl -s http://localhost:8000/api/appointments/ | python -m json.tool
+curl -s http://localhost:8000/api/v1/appointments/ | python -m json.tool
 ```
 
 **Esperado:**
@@ -732,7 +735,7 @@ curl -s http://localhost:8000/api/appointments/ | python -m json.tool
 ### Recurso no encontrado
 
 ```bash
-curl -s http://localhost:8000/api/appointments/00000000-0000-0000-0000-000000000000/ \
+curl -s http://localhost:8000/api/v1/appointments/00000000-0000-0000-0000-000000000000/ \
   -H "Authorization: Bearer $PATIENT_TOKEN" \
   | python -m json.tool
 ```
@@ -741,9 +744,11 @@ curl -s http://localhost:8000/api/appointments/00000000-0000-0000-0000-000000000
 ```json
 {
   "detail": "No Appointment matches the given query.",
-  "code": "not_found"
+  "code": "error"
 }
 ```
+
+Hoy un 404 de un recurso que no existe trae `"code": "error"`, no `"not_found"` (pendiente en `SPRINT.md`).
 
 ---
 
@@ -751,26 +756,29 @@ curl -s http://localhost:8000/api/appointments/00000000-0000-0000-0000-000000000
 
 | Flujo | Acción | Actor | Status esperado |
 |---|---|---|---|
-| Login correcto | POST /api/token/ | Cualquiera | 200 + tokens |
-| Login incorrecto | POST /api/token/ | Cualquiera | 401 |
-| Rate limit | POST /api/token/ 6 veces | Cualquiera | 429 en el 6to |
-| Ver perfil | GET /api/users/me/ | Autenticado | 200 |
-| Listar doctores | GET /api/doctors/ | Autenticado | 200 |
-| Ver slots | GET /api/doctors/{id}/available-slots/ | Autenticado | 200 |
-| Crear schedule | POST /api/schedules/ | Doctor | 201 |
-| Crear schedule | POST /api/schedules/ | Paciente | 403 |
-| Reservar cita | POST /api/appointments/ | Paciente | 201 |
-| Reservar cita | POST /api/appointments/ | Doctor | 403 |
-| Slot ya reservado | POST /api/appointments/ | Paciente | 400 |
-| Confirmar cita | POST /api/appointments/{id}/confirm/ | Doctor dueño | 200 |
-| Confirmar cita | POST /api/appointments/{id}/confirm/ | Otro doctor | 403 |
-| Confirmar cita | POST /api/appointments/{id}/confirm/ | Paciente | 403 |
-| Cancelar cita | POST /api/appointments/{id}/cancel/ | Paciente dueño | 200 |
-| Completar cita | POST /api/appointments/{id}/complete/ | Doctor dueño | 200 |
-| Cancelar completada | POST /api/appointments/{id}/cancel/ | Cualquiera | 400 |
-| No-show | POST /api/appointments/{id}/no_show/ | Doctor dueño | 200 |
-| Crear nota | POST /api/appointments/{id}/notes/ | Doctor dueño | 201 |
-| Ver notas | GET /api/appointments/{id}/notes/ | Paciente | 403 |
-| Ver notas | GET /api/appointments/{id}/notes/ | Otro doctor | 404 |
-| Cancelar cita | POST /api/appointments/{id}/cancel/ | Admin | 200 |
-| Eliminar cita | DELETE /api/appointments/{id}/ | Cualquiera | 405 |
+| Login correcto | POST /api/v1/token/ | Cualquiera | 200 + tokens |
+| Login incorrecto | POST /api/v1/token/ | Cualquiera | 401 |
+| Rate limit | POST /api/v1/token/ 6 veces | Cualquiera | 429 en el 6to |
+| Ver perfil | GET /api/v1/users/me/ | Autenticado | 200 |
+| Registrar paciente | POST /api/v1/users/register/ | Público | 201 |
+| Listar doctores | GET /api/v1/doctors/ | Autenticado | 200 |
+| Ver doctor desactivado | GET /api/v1/doctors/{id}/ | Autenticado | 404 |
+| Ver slots | GET /api/v1/doctors/{id}/available-slots/ | Autenticado | 200 |
+| Crear schedule | POST /api/v1/schedules/ | Doctor | 201 |
+| Crear schedule | POST /api/v1/schedules/ | Paciente | 403 |
+| Reservar cita | POST /api/v1/appointments/ | Paciente | 201 |
+| Reservar cita | POST /api/v1/appointments/ | Doctor | 403 |
+| Slot ya reservado | POST /api/v1/appointments/ | Paciente | 400 |
+| Slot de un doctor desactivado | POST /api/v1/appointments/ | Paciente | 400 |
+| Confirmar cita | POST /api/v1/appointments/{id}/confirm/ | Doctor dueño | 200 |
+| Confirmar cita | POST /api/v1/appointments/{id}/confirm/ | Otro doctor | 404 |
+| Confirmar cita | POST /api/v1/appointments/{id}/confirm/ | Paciente | 403 |
+| Cancelar cita | POST /api/v1/appointments/{id}/cancel/ | Paciente dueño | 200 |
+| Completar cita | POST /api/v1/appointments/{id}/complete/ | Doctor dueño | 200 |
+| Cancelar completada | POST /api/v1/appointments/{id}/cancel/ | Cualquiera | 400 |
+| No-show | POST /api/v1/appointments/{id}/no-show/ | Doctor dueño | 200 |
+| Crear nota | POST /api/v1/appointments/{id}/notes/ | Doctor dueño | 201 |
+| Ver notas | GET /api/v1/appointments/{id}/notes/ | Paciente | 403 |
+| Ver notas | GET /api/v1/appointments/{id}/notes/ | Otro doctor | 404 |
+| Cancelar cita | POST /api/v1/appointments/{id}/cancel/ | Admin | 200 |
+| Eliminar cita | DELETE /api/v1/appointments/{id}/ | Cualquiera | 405 |

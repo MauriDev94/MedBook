@@ -259,8 +259,8 @@
 | Paso | Descripción | Issue | PR | Estado |
 |------|-------------|-------|----|--------|
 | 40 | Plan de la Semana 6 y ADR 0005 | #169 | #178 | ✅ |
-| 49 | **Bug**: las citas nunca se borran (el DELETE en duro dejaba el slot reservado por nadie y borraba las notas médicas); un admin las cancela. Va antes del 41 | #184 | #186 | 🔄 |
-| 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no). Va antes del 41 | #185 | — | ⬜ |
+| 49 | **Bug**: las citas nunca se borran (el DELETE en duro dejaba el slot reservado por nadie y borraba las notas médicas); un admin las cancela. Va antes del 41 | #184 | #186 | ✅ |
+| 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no), y la guía E2E al día con la API. Va antes del 41 | #185 | #187 | 🔄 |
 | 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | — | ⬜ |
 | 42 | **Bug**: horarios superpuestos; la API deja de editar horarios (PATCH → 405) y la señal genera 28 días | #171 | — | ⬜ |
 | 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | — | ⬜ |
@@ -290,8 +290,19 @@
 - `TimeSlot.Status.BLOCKED` ya existía, pero ningún código lo asignaba: solo los tests revisan que un slot bloqueado no se liste ni se reserve. Desde el Paso 41 marca los slots libres de un horario desactivado.
 - Una revisión del proyecto (2026-12-07) confirmó con pruebas de sondeo, además de los bugs ya planificados (41, 42 y 45), siete problemas nuevos. Dos son pasos propios: el DELETE de citas (Paso 49) y los médicos desactivados en la API (Paso 50). Los demás se sumaron a sus pasos: el horario creado inactivo que abre slots (#170), la duración de consulta 0, que deja `generate_slots` en un bucle infinito (#171), las transiciones sin bloqueo de fila, el PATCH del motivo por el doctor y la acción masiva de inasistencia del admin (#174), y las notas en citas canceladas (#175).
 - El DELETE de citas no pasaba por la máquina de estados: el slot quedaba `reserved` sin cita y las notas se borraban en cascada. Decidido: las citas nunca se borran. La API saca `delete` de `http_method_names` (como ya hacía con PUT, así que tampoco sale en el esquema), el admin de Django no las borra y `MedicalNote.appointment` pasa a `PROTECT`. Un admin corrige una cita cancelándola: `cancel` acepta `IsAdminRole`. El test que exigía 403 a un admin que cancela pasó a exigir que pueda (Paso 49).
+- La API usa ahora los mismos selectores que la web: `DoctorViewSet` toma sus doctores de `list_doctors()` y el campo `slot` de la reserva, de `list_time_slots()`. Un doctor desactivado da 404 en su detalle y en `available-slots`, y reservar uno de sus slots da 400, como un id que no existe. El `ordering` por defecto del `DoctorViewSet` salió para que mande el orden del service (apellido, nombre y pk): antes dos doctores con el mismo apellido salían en cualquier orden y la paginación podía repetirlos. `?ordering=` sigue funcionando. El esquema OpenAPI no cambia (Paso 50).
+- `docs/e2e-guide.md` se verificó contra la API real, repitiendo cada request de la guía con un test de sondeo. Además de las rutas sin `/v1/` y de `no_show` en vez de `no-show` (también en los README), estaba desactualizada en otros puntos:
+  - el login responde solo `access` y `refresh`, porque el rol va dentro del JWT;
+  - `available-slots` es una lista sin paginar, con el offset de Chile, y su script del 6.3 se caía;
+  - el cuerpo de una reserva tiene otra forma;
+  - cancelar una cita completada responde otro mensaje y otro `code`;
+  - otro doctor que confirma recibe 404, no 403;
+  - decía que no hay registro público;
+  - documentaba un `?ordering=` de citas que nunca existió (Paso 50).
 - `0004_medical_note_protect` es un no-op en la base (`sqlmigrate` lo confirma): Django aplica `PROTECT` en Python, no en la FK de Postgres (Paso 49).
 
 ### Pendientes por decidir
 
 - **Notas editables en el admin** (detectado en el Paso 49): `MedicalNoteInline` deja editar el contenido de una nota y borrarla, y `MedicalNoteAdmin` también las borra, aunque la API las trata como inmutables. Decidido: se resuelve en el Paso 46 (#175), junto con decidir si se aceptan notas en citas canceladas o futuras.
+- **404 con `code: "error"`** (detectado en el Paso 50): un recurso que no existe responde `{"detail": "No Appointment matches the given query.", "code": "error"}`. `custom_exception_handler` toma el `code` de la excepción original (`Http404` de Django), que no tiene `default_code`, en vez del `NotFound` que DRF arma a partir de ella; con el `PermissionDenied` de Django pasaría lo mismo. Hallazgo bajo, para más adelante. Propuesta: leer el código del `ErrorDetail` de la respuesta (`not_found`, `permission_denied`) y documentarlo.
+- **Citas sin `?ordering=`** (detectado en el Paso 50): `AppointmentViewSet` solo tiene `DjangoFilterBackend`, así que la API ignora el parámetro y lista de la reserva más nueva a la más antigua. La guía lo documentaba como si existiera; ahora dice cómo funciona. Propuesta: agregar `OrderingFilter` con `created_at` y `slot__start_datetime`, si un cliente lo necesita.
