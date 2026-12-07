@@ -23,7 +23,11 @@ from apps.doctors.serializers import (
     ScheduleSerializer,
     SpecialtySerializer,
 )
-from apps.doctors.services import get_available_slots, list_doctors
+from apps.doctors.services import (
+    deactivate_schedule,
+    get_available_slots,
+    list_doctors,
+)
 from apps.users.models import Role
 
 
@@ -96,8 +100,10 @@ class ScheduleViewSet(viewsets.ModelViewSet):
     Doctors manage their own schedules only. Admins can manage all.
     Patients see an empty queryset (404 on any access attempt).
 
-    DELETE performs a soft delete (is_active=False) — schedules are
-    never physically removed so slot history is preserved.
+    DELETE deactivates the schedule: it is never physically removed, so
+    slot history is preserved, and its free future slots are blocked.
+    `is_active` is read-only: a schedule is created active and only DELETE
+    deactivates it.
     """
 
     permission_classes = [IsAuthenticated]
@@ -130,8 +136,8 @@ class ScheduleViewSet(viewsets.ModelViewSet):
         serializer.save(doctor=self.request.user.doctor_profile)
 
     def perform_destroy(self, instance):
-        instance.is_active = False
-        instance.save(update_fields=["is_active", "updated_at"])
+        # Paso 41, ADR 0005: deactivating also blocks the free future slots.
+        deactivate_schedule(instance, deactivated_by=self.request.user)
 
 
 class SpecialtyViewSet(viewsets.ReadOnlyModelViewSet):
