@@ -3,7 +3,7 @@
 > API REST para reservas médicas — Django 5.2 LTS + DRF 3.18  
 > Proyecto de portafolio hecho con TDD: máquina de estados de citas, RBAC a nivel de objeto y reservas sin race conditions.
 
-[![Tests](https://img.shields.io/badge/tests-726%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-731%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -151,8 +151,8 @@ Fechas: ISO 8601 en hora de Chile con su desfase, por ejemplo `2026-01-14T09:00:
 ### Doctores
 | Método | Endpoint | Descripción | Auth |
 |---|---|---|---|
-| GET | `/api/v1/doctors/` | Listar doctores (filtro: `?specialty=cardiology`) | Cualquiera |
-| GET | `/api/v1/doctors/{id}/` | Detalle con specialties | Cualquiera |
+| GET | `/api/v1/doctors/` | Listar los doctores con la cuenta activa, por apellido y nombre, como la web (filtro: `?specialty=cardiology`) | Cualquiera |
+| GET | `/api/v1/doctors/{id}/` | Detalle con specialties (404 si la cuenta está desactivada) | Cualquiera |
 | GET | `/api/v1/doctors/{id}/available-slots/` | Slots disponibles que no han empezado | Cualquiera |
 
 ### Schedules (Horarios)
@@ -168,14 +168,14 @@ Fechas: ISO 8601 en hora de Chile con su desfase, por ejemplo `2026-01-14T09:00:
 | Método | Endpoint | Descripción | Auth |
 |---|---|---|---|
 | GET | `/api/v1/appointments/` | Lista filtrada por rol automáticamente | Cualquiera |
-| POST | `/api/v1/appointments/` | Reservar cita | Paciente |
+| POST | `/api/v1/appointments/` | Reservar cita (un slot de un doctor desactivado → 400) | Paciente |
 | GET | `/api/v1/appointments/{id}/` | Detalle | Dueño/Admin |
 | PATCH | `/api/v1/appointments/{id}/` | Actualizar motivo | Dueño/Admin |
 | DELETE | `/api/v1/appointments/{id}/` | No permitido (405): las citas se cancelan, nunca se borran | — |
 | POST | `/api/v1/appointments/{id}/confirm/` | Confirmar (pending → confirmed) | Médico (dueño) |
 | POST | `/api/v1/appointments/{id}/cancel/` | Cancelar, hasta que empiece el slot (después, 400) | Paciente o Médico (dueño), Admin |
 | POST | `/api/v1/appointments/{id}/complete/` | Completar (confirmed → completed) | Médico (dueño) |
-| POST | `/api/v1/appointments/{id}/no_show/` | Marcar inasistencia | Médico (dueño) |
+| POST | `/api/v1/appointments/{id}/no-show/` | Marcar inasistencia | Médico (dueño) |
 
 ### Notas Médicas
 | Método | Endpoint | Descripción | Auth |
