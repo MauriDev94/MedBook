@@ -263,7 +263,7 @@
 | 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no), y la guía E2E al día con la API. Va antes del 41 | #185 | #187 | ✅ |
 | 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | #188 | ✅ |
 | 42 | **Bug**: horarios superpuestos; la API deja de editar horarios (PATCH → 405) y la señal genera 28 días | #171 | #189 | ✅ |
-| 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | — | 🔄 |
+| 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | #190 | 🔄 |
 | 44 | Agenda del doctor en `/panel/` (hoy, próximas, pasadas); admins al admin de Django | #173 | — | ⬜ |
 | 45 | Ficha de la cita y acciones del doctor; completar e inasistencia solo con la cita ya empezada | #174 | — | ⬜ |
 | 46 | Notas médicas en la ficha (services compartidos con la API) | #175 | — | ⬜ |
