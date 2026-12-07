@@ -113,7 +113,7 @@ Schedule.objects.create(
     end_time=datetime.time(17, 0),
     is_active=True,
 )
-# El signal post_save genera automáticamente los slots para los próximos 7 días
+# El signal post_save genera automáticamente los slots de las próximas cuatro semanas
 
 from apps.appointments.models import TimeSlot
 count = TimeSlot.objects.filter(schedule__doctor=doctor).count()
@@ -341,7 +341,7 @@ curl -s -X POST http://localhost:8000/api/v1/schedules/ \
   | python -m json.tool
 ```
 
-**Respuesta esperada:** `201 Created` con `id`, `day_of_week`, `start_time`, `end_time` e `is_active: true`. `is_active` es de solo lectura: un horario se crea activo y se desactiva con DELETE (3.3). El signal genera los slots de los próximos 7 días sin escribir nada en la consola; se ven en 2.4. No abre un slot donde el doctor ya tiene otro que no está bloqueado, aunque sea de otro horario.
+**Respuesta esperada:** `201 Created` con `id`, `day_of_week`, `start_time`, `end_time` e `is_active: true`. `is_active` es de solo lectura: un horario se crea activo y se desactiva con DELETE (3.3). El signal genera los slots de las próximas cuatro semanas sin escribir nada en la consola; se ven en 2.4 (que muestra 7 días por defecto). No abre un slot donde el doctor ya tiene otro que no está bloqueado, aunque sea de otro horario.
 
 ### 3.2 Listar horarios propios
 
@@ -363,7 +363,33 @@ curl -s -X DELETE "http://localhost:8000/api/v1/schedules/$SCHEDULE_ID/" \
 
 El horario no se borra. Sus slots libres futuros pasan a `blocked`, así que desaparecen de `available-slots` y reservarlos da 400. Los slots reservados siguen igual, y sus citas también; si una se cancela después, su slot queda `blocked` en vez de volver a estar libre.
 
-### 3.4 Verificar que paciente no puede crear schedules
+### 3.4 Horario superpuesto y edición
+
+Un horario nuevo no puede superponerse con otro activo del mismo doctor el mismo día (uno contiguo, 15:00–17:00 después de 10:00–15:00, sí se acepta). El de 3.1 quedó desactivado en 3.3, así que repite primero el request de 3.1: un horario nuevo puede empezar a la misma hora que uno desactivado. Con ese horario (miércoles, 10:00–15:00) activo:
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/schedules/ \
+  -H "Authorization: Bearer $DOCTOR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"day_of_week": 2, "start_time": "14:00:00", "end_time": "17:00:00"}' \
+  -w "\nHTTP %{http_code}"
+```
+
+**Respuesta esperada:** `400 Bad Request`
+
+```json
+{
+  "code": "validation_error",
+  "detail": "Invalid input.",
+  "field_errors": {
+    "start_time": ["It overlaps your schedule from 10:00 to 15:00 on the same day."]
+  }
+}
+```
+
+Los horarios no se editan: `PATCH` y `PUT` sobre `/api/v1/schedules/<id>/` responden `405` con `"code": "method_not_allowed"`. Para cambiar las horas, desactiva el horario (3.3) y crea otro, aunque empiece a la misma hora.
+
+### 3.5 Verificar que paciente no puede crear schedules
 
 ```bash
 PATIENT_TOKEN="..."  # token del paciente
@@ -767,6 +793,8 @@ Hoy un 404 de un recurso que no existe trae `"code": "error"`, no `"not_found"` 
 | Ver slots | GET /api/v1/doctors/{id}/available-slots/ | Autenticado | 200 |
 | Crear schedule | POST /api/v1/schedules/ | Doctor | 201 |
 | Crear schedule | POST /api/v1/schedules/ | Paciente | 403 |
+| Schedule superpuesto | POST /api/v1/schedules/ | Doctor | 400 |
+| Editar schedule | PATCH /api/v1/schedules/{id}/ | Doctor dueño | 405 |
 | Desactivar schedule | DELETE /api/v1/schedules/{id}/ | Doctor dueño | 204 |
 | Reservar cita | POST /api/v1/appointments/ | Paciente | 201 |
 | Reservar cita | POST /api/v1/appointments/ | Doctor | 403 |

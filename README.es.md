@@ -3,7 +3,7 @@
 > API REST para reservas médicas — Django 5.2 LTS + DRF 3.18  
 > Proyecto de portafolio hecho con TDD: máquina de estados de citas, RBAC a nivel de objeto y reservas sin race conditions.
 
-[![Tests](https://img.shields.io/badge/tests-754%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-789%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -159,9 +159,9 @@ Fechas: ISO 8601 en hora de Chile con su desfase, por ejemplo `2026-01-14T09:00:
 | Método | Endpoint | Descripción | Auth |
 |---|---|---|---|
 | GET | `/api/v1/schedules/` | Lista (doctor: propios; admin: todos) | Doctor/Admin |
-| POST | `/api/v1/schedules/` | Crear horario (siempre activo: `is_active` es de solo lectura) | Doctor |
+| POST | `/api/v1/schedules/` | Crear horario (siempre activo: `is_active` es de solo lectura); uno que se superpone con otro activo del mismo día → 400 | Doctor |
 | GET | `/api/v1/schedules/{id}/` | Detalle | Doctor/Admin |
-| PUT/PATCH | `/api/v1/schedules/{id}/` | Actualizar | Dueño/Admin |
+| PUT/PATCH | `/api/v1/schedules/{id}/` | No permitido (405): para cambiar las horas, desactivar y crear otro | — |
 | DELETE | `/api/v1/schedules/{id}/` | Desactivar: bloquea sus slots libres futuros; las citas reservadas siguen | Dueño/Admin |
 
 ### Appointments (Citas)
