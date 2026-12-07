@@ -8,6 +8,7 @@ import pytest
 from django.urls import reverse
 from django.utils import translation
 
+from apps.appointments.models import Appointment
 from apps.doctors.models import Doctor
 from apps.patients.models import Patient
 from apps.users.models import Role, User
@@ -68,6 +69,29 @@ class TestAppointmentAdmin:
         pending.refresh_from_db()
         assert confirmed.status == "no_show"
         assert pending.status == "pending"  # unchanged — only confirmed are affected
+
+    def test_an_appointment_cannot_be_deleted(self, admin_client):
+        """Appointments are cancelled, never deleted (Paso 49): even a superuser."""
+        appointment = AppointmentFactory()
+
+        response = admin_client.post(
+            reverse("admin:appointments_appointment_delete", args=[appointment.pk]),
+            {"post": "yes"},
+        )
+
+        assert response.status_code == 403
+        assert Appointment.objects.filter(pk=appointment.pk).exists()
+
+    def test_the_changelist_offers_no_bulk_delete(self, admin_client):
+        AppointmentFactory()
+
+        response = admin_client.get(
+            reverse("admin:appointments_appointment_changelist")
+        )
+
+        actions = dict(response.context["action_form"].fields["action"].choices)
+        assert "mark_as_no_show" in actions
+        assert "delete_selected" not in actions
 
 
 @pytest.mark.django_db

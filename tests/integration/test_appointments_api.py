@@ -13,6 +13,7 @@ Coverage targets:
 import datetime
 
 import pytest
+from django.core import mail
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -400,25 +401,31 @@ class TestAppointmentActions:
         slot.refresh_from_db()
         assert slot.status == TimeSlot.Status.AVAILABLE
 
-    def test_cancel_enforces_object_ownership_not_just_queryset(
-        self, db, auth_client_admin, patient, doctor
+    def test_admin_can_cancel_any_appointment(
+        self, db, auth_client_admin, patient, doctor, django_capture_on_commit_callbacks
     ):
-        """Ownership on cancel is enforced at the object level, not only via queryset.
+        """Appointments are never deleted: an admin fixes a mistake by cancelling.
 
-        Admin's get_queryset returns ALL appointments, so get_object() succeeds.
-        But admin is neither the patient nor the doctor of the appointment, so the
-        object-level permission (IsPatientOfAppointment | IsDoctorOfAppointment)
-        must deny → 403. This proves the permission does work the queryset can't.
+        Same service as the patient and the doctor, so the slot is freed and
+        the patient gets the cancellation email (Paso 49).
         """
+        slot = TimeSlotFactory(status=TimeSlot.Status.RESERVED)
         appt = AppointmentFactory(
             patient=patient,
             doctor=doctor,
-            status=Appointment.Status.PENDING,
+            slot=slot,
+            status=Appointment.Status.CONFIRMED,
         )
-        response = auth_client_admin.post(f"/api/v1/appointments/{appt.id}/cancel/")
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+        with django_capture_on_commit_callbacks(execute=True):
+            response = auth_client_admin.post(f"/api/v1/appointments/{appt.id}/cancel/")
+
+        assert response.status_code == status.HTTP_200_OK
         appt.refresh_from_db()
-        assert appt.status == Appointment.Status.PENDING  # unchanged
+        slot.refresh_from_db()
+        assert appt.status == Appointment.Status.CANCELLED
+        assert slot.status == TimeSlot.Status.AVAILABLE
+        assert len(mail.outbox) == 1
 
     def test_doctor_can_cancel_own_appointment(
         self, db, auth_client_doctor, patient, doctor
@@ -434,7 +441,9 @@ class TestAppointmentActions:
         appt.refresh_from_db()
         assert appt.status == Appointment.Status.CANCELLED
 
-    @pytest.mark.parametrize("client", ["auth_client_patient", "auth_client_doctor"])
+    @pytest.mark.parametrize(
+        "client", ["auth_client_patient", "auth_client_doctor", "auth_client_admin"]
+    )
     def test_nobody_cancels_an_appointment_that_started(
         self, request, client, patient, doctor
     ):
@@ -744,34 +753,25 @@ class TestAppointmentUpdate:
 
 
 class TestAppointmentDelete:
-    """DELETE /api/appointments/{id}/ — admin only hard delete."""
+    """DELETE /api/v1/appointments/{id}/ — appointments are never deleted (Paso 49).
 
-    def test_admin_can_delete_appointment(self, db, auth_client_admin, patient, doctor):
-        """Admin deletes an appointment → 204."""
+    A hard delete left the slot reserved by nobody and took the medical notes
+    with it. A mistaken appointment is cancelled instead.
+    """
+
+    @pytest.mark.parametrize(
+        "client", ["auth_client_patient", "auth_client_doctor", "auth_client_admin"]
+    )
+    def test_delete_is_not_allowed(self, request, client, patient, doctor):
+        """405 for every role, and the appointment stays."""
         appt = AppointmentFactory(patient=patient, doctor=doctor)
-        response = auth_client_admin.delete(f"/api/v1/appointments/{appt.id}/")
-        assert response.status_code == status.HTTP_204_NO_CONTENT
-        from apps.appointments.models import Appointment as Appt
 
-        assert not Appt.objects.filter(pk=appt.pk).exists()
+        response = request.getfixturevalue(client).delete(
+            f"/api/v1/appointments/{appt.id}/"
+        )
 
-    def test_patient_cannot_delete_appointment(
-        self, db, auth_client_patient, patient, doctor
-    ):
-        """Patient cannot delete → 403."""
-        appt = AppointmentFactory(patient=patient, doctor=doctor)
-        response = auth_client_patient.delete(f"/api/v1/appointments/{appt.id}/")
-        assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    def test_doctor_cannot_delete_appointment(
-        self, db, auth_client_doctor, patient, doctor
-    ):
-        """Doctor cannot delete → 403 (or 404 — not in their queryset)."""
-        other_patient = PatientFactory()
-        appt = AppointmentFactory(patient=other_patient, doctor=doctor)
-        response = auth_client_doctor.delete(f"/api/v1/appointments/{appt.id}/")
-        # Doctor can see this appointment (it's theirs), but destroy requires IsAdminRole
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+        assert Appointment.objects.filter(pk=appt.pk).exists()
 
 
 # ---------------------------------------------------------------------------
