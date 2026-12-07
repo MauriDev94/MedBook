@@ -1,0 +1,19 @@
+{% load i18n %}
+{# The public demo's way into the doctor's side (ADR 0005). Visible on purpose: hiding it would protect nothing. #}
+<section id="demo-login" aria-labelledby="demo-login-title" class="mt-8 rounded-lg border border-teal-200 bg-teal-50 p-6">
+  <h2 id="demo-login-title" class="text-base font-semibold text-slate-900">{% translate "Demo: try the doctor's side" %}</h2>
+  <p class="mt-1 text-sm text-slate-700">{% translate "Log in as one of the demo doctors, without a password. Anyone can do the same, so whatever you see or do there is public." %}</p>
+  <ul class="mt-4 space-y-2">
+    {% for doctor in demo_doctors %}
+      <li>
+        <form method="post" action="{% url 'web:demo_doctor_login' doctor.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="flex min-h-11 w-full flex-col items-start rounded-md border border-teal-700 bg-white px-4 py-2 text-left text-sm hover:bg-teal-100">
+            <span class="font-semibold text-teal-800">{% blocktranslate with doctor=doctor %}Log in as {{ doctor }}{% endblocktranslate %}</span>
+            <span class="text-slate-600">{% for specialty in doctor.specialties.all %}{% if not forloop.first %} · {% endif %}{{ specialty.display_name }}{% endfor %}</span>
+          </button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+</section>

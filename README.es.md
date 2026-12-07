@@ -3,7 +3,7 @@
 > API REST para reservas médicas — Django 5.2 LTS + DRF 3.18  
 > Proyecto de portafolio hecho con TDD: máquina de estados de citas, RBAC a nivel de objeto y reservas sin race conditions.
 
-[![Tests](https://img.shields.io/badge/tests-789%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-824%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -322,7 +322,8 @@ python manage.py generate_slots --days=28           # las cuatro semanas que mue
 ```
 
 - Los datos están en [`apps/doctors/demo.py`](./apps/doctors/demo.py): emails en el dominio reservado `medbook.example` y licencias `DEMO-`.
-- Los doctores demo no tienen contraseña utilizable, así que no pueden iniciar sesión (el panel del doctor llega en un sprint posterior). No se crea ni se versiona ninguna credencial.
+- Los doctores demo no tienen contraseña utilizable. Con el flag activo, el login web muestra un recuadro visible "Demo: prueba el lado del doctor" con un botón por doctor demo: un POST a `/demo/doctors/<id>/login/` abre la sesión de ese doctor sin contraseña y lleva al panel ([ADR 0005](./docs/adr/0005-doctor-panel-and-demo-access.md)). Solo funciona con los doctores de `demo.py` tal como los crea `seed_demo` (licencia y email, activos, sin permisos de staff y sin contraseña utilizable); cualquier otro, o el flag apagado, da 404. Quien ya tiene sesión va a su propia página. Tiene CSRF, comparte el límite de intentos del login y queda en la auditoría. La sesión es solo web: la API pide un JWT, y un token necesita contraseña. No se crea ni se versiona ninguna credencial.
+- Con el flag activo, el registro y la reserva avisan que la demo es pública: cualquiera puede entrar como un doctor demo y ver las citas que se reservan con él, así que no hay que usar datos reales.
 - No crea pacientes: quien prueba la demo se registra en la web, que es justo el flujo a mostrar.
 - Es idempotente. Un doctor demo ya existe si su email (sin importar mayúsculas) o su licencia están usados, y las filas que ya existen nunca se modifican, así que lo editado en el admin se mantiene.
 - Tres son doctoras y la web en español las trata de Dra. (`Doctor.title`; en inglés todos son Dr.). Las doctoras demo creadas antes de que existiera el campo lo reciben de la data migration `doctors.0006_demo_doctors_title`, porque el seed nunca las modifica.

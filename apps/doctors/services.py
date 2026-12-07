@@ -4,6 +4,7 @@ import datetime
 import logging
 from dataclasses import dataclass
 
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
@@ -70,6 +71,25 @@ def list_doctors(specialty_slug: str | None = None):
     if specialty_slug:
         doctors = doctors.filter(specialties__slug=specialty_slug)
     return doctors
+
+
+def list_demo_doctors():
+    """The demo doctors a visitor may log in as from the login page (ADR 0005).
+
+    Matched by license number and email against apps.doctors.demo, and only
+    while the account is an active doctor without staff rights and without a
+    usable password, as seed_demo creates it: the demo login must never open
+    a session for a real doctor (even one given a DEMO- license by mistake),
+    an admin or a patient. Same order and prefetching as list_doctors().
+    """
+    return list_doctors().filter(
+        license_number__in=[demo.license_number for demo in DEMO_DOCTORS],
+        user__email__in=[demo.email for demo in DEMO_DOCTORS],
+        user__password__startswith=UNUSABLE_PASSWORD_PREFIX,
+        user__role=Role.DOCTOR,
+        user__is_staff=False,
+        user__is_superuser=False,
+    )
 
 
 def list_specialties():

@@ -18,5 +18,6 @@
       {% translate "Don't have an account?" %}
       <a href="{% url 'web:signup' %}" class="font-semibold text-teal-700 hover:underline">{% translate "Sign up" %}</a>
     </p>
+    {% if demo_doctors %}{% include "web/includes/demo_login.html" %}{% endif %}
   </section>
 {% endblock %}
