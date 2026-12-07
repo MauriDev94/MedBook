@@ -242,6 +242,9 @@ def generate_initial_slots(sender, instance, created, **kwargs):
 
 The `try/except` is intentional: we NEVER want slot generation to break the schedule save. The schedule is the primary operation; slots are secondary.
 
+### Deactivating a schedule blocks its slots (Paso 41)
+`DELETE /api/v1/schedules/<id>/` used to set `is_active=False` and nothing else, so the slots the schedule had generated stayed bookable. Now `doctors.services.deactivate_schedule` blocks its free future slots in the same transaction (one UPDATE) and leaves the reserved ones, so booked appointments go ahead. Cancelling one of those later blocks its slot instead of freeing it. A data migration did the same for the schedules that were already inactive. The signal skips a schedule created inactive (only the admin can, since `is_active` is read-only in the API), and generation skips any time the doctor already holds with a slot that is not blocked, from any schedule: replacing 09:00–13:00 (booked at 10:00) with 09:00–12:00 must not open a second 10:00 slot. The check costs no extra query: the lookup that already found this schedule's existing slots now covers the doctor's whole window and compares ranges in Python. See ADR 0005.
+
 ### When NOT to use signals
 We deliberately do NOT use signals for appointment notifications. Signals are fire-and-forget and hard to trace. For business-critical emails (confirm, cancel), the call is explicit in the service function. You can `grep` for it. Signals are invisible.
 

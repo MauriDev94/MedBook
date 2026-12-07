@@ -260,8 +260,8 @@
 |------|-------------|-------|----|--------|
 | 40 | Plan de la Semana 6 y ADR 0005 | #169 | #178 | ✅ |
 | 49 | **Bug**: las citas nunca se borran (el DELETE en duro dejaba el slot reservado por nadie y borraba las notas médicas); un admin las cancela. Va antes del 41 | #184 | #186 | ✅ |
-| 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no), y la guía E2E al día con la API. Va antes del 41 | #185 | #187 | 🔄 |
-| 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | — | ⬜ |
+| 50 | **Bug**: la API respeta a los médicos desactivados (los listaba y reservaba sus slots; la web no), y la guía E2E al día con la API. Va antes del 41 | #185 | #187 | ✅ |
+| 41 | **Bug**: un horario desactivado deja sus slots futuros reservables (bloquearlos al desactivar, no liberarlos al cancelar y no duplicar momentos al generar) | #170 | — | 🔄 |
 | 42 | **Bug**: horarios superpuestos; la API deja de editar horarios (PATCH → 405) y la señal genera 28 días | #171 | — | ⬜ |
 | 43 | Entrar como doctor demo desde el login (solo con `MEDBOOK_DEMO_DATA`) y aviso de demo pública | #172 | — | ⬜ |
 | 44 | Agenda del doctor en `/panel/` (hoy, próximas, pasadas); admins al admin de Django | #173 | — | ⬜ |
@@ -300,6 +300,8 @@
   - decía que no hay registro público;
   - documentaba un `?ordering=` de citas que nunca existió (Paso 50).
 - `0004_medical_note_protect` es un no-op en la base (`sqlmigrate` lo confirma): Django aplica `PROTECT` en Python, no en la FK de Postgres (Paso 49).
+- Desactivar un horario (`doctors.services.deactivate_schedule`, el DELETE de la API) bloquea sus slots libres futuros en un UPDATE y deja los reservados, así que las citas siguen; cancelar una de ellas después bloquea su slot en vez de liberarlo. `0005_block_free_slots_of_inactive_schedules` hizo lo mismo con los horarios que ya estaban inactivos. `is_active` pasó a ser de solo lectura en la API (crear con `false` se ignora y el PATCH no lo cambia), y la señal se salta un horario creado inactivo desde el admin (Paso 41).
+- `generate_slots_for_schedule` se salta cualquier momento en que el doctor ya tiene un slot no bloqueado, de cualquier horario, comparando rangos y no solo inicios: con 30 minutos de consulta, un horario 09:15–11:15 junto a una cita 10:00–10:30 solo abre 09:15 y 10:45. Sigue en dos queries, porque la búsqueda de los slots existentes ahora cubre toda la ventana del doctor y el traslape se compara en Python (Paso 41).
 
 ### Pendientes por decidir
 

@@ -3,7 +3,7 @@
 > REST API for medical appointment booking — Django 5.2 LTS + DRF 3.18  
 > Portfolio project built with TDD: appointment state machine, object-level RBAC and race-safe booking.
 
-[![Tests](https://img.shields.io/badge/tests-731%20passing-brightgreen)](./tests)
+[![Tests](https://img.shields.io/badge/tests-754%20passing-brightgreen)](./tests)
 [![Coverage](https://img.shields.io/badge/branch%20coverage-99.6%25-brightgreen)](./tests)
 [![Python](https://img.shields.io/badge/python-3.12-blue)](https://python.org)
 [![Django](https://img.shields.io/badge/django-5.2%20LTS-green)](https://djangoproject.com)
@@ -159,10 +159,10 @@ Datetimes: ISO 8601 in Chilean time with its offset, e.g. `2026-01-14T09:00:00-0
 | Method | Endpoint | Description | Auth |
 |---|---|---|---|
 | GET | `/api/v1/schedules/` | List schedules (doctor: own; admin: all) | Doctor/Admin |
-| POST | `/api/v1/schedules/` | Create schedule | Doctor |
+| POST | `/api/v1/schedules/` | Create schedule (always active: `is_active` is read-only) | Doctor |
 | GET | `/api/v1/schedules/{id}/` | Schedule detail | Doctor/Admin |
 | PUT/PATCH | `/api/v1/schedules/{id}/` | Update schedule | Owner/Admin |
-| DELETE | `/api/v1/schedules/{id}/` | Soft-delete (is_active=False) | Owner/Admin |
+| DELETE | `/api/v1/schedules/{id}/` | Deactivate: blocks its free future slots; booked appointments go ahead | Owner/Admin |
 
 ### Appointments
 | Method | Endpoint | Description | Auth |
