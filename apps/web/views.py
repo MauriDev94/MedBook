@@ -94,7 +94,9 @@ class DemoDoctorLoginView(ThrottleMixin, View):
     returns; anything else is a 404, so it never opens a session for a real
     doctor, an admin or a patient. POST only (405 otherwise), so CSRF
     applies, and throttled with the login's scope: the web login, the API's
-    token endpoint and this view share one budget per IP.
+    token endpoint and this view share one budget per IP. That throttle only
+    counts anonymous requests, so a visitor already signed in goes to their
+    page instead, like the login page does.
     """
 
     http_method_names = ["post"]
@@ -103,6 +105,9 @@ class DemoDoctorLoginView(ThrottleMixin, View):
     def post(self, request, pk):
         if not settings.DEMO_DATA:
             raise Http404
+        if request.user.is_authenticated:
+            # The login throttle skips signed-in users: no new session for them
+            return redirect(landing_url_for(request.user))
         doctor = get_object_or_404(list_demo_doctors(), pk=pk)
         login(request, doctor.user, backend="django.contrib.auth.backends.ModelBackend")
         audit_logger.info(
