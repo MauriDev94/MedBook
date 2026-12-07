@@ -75,6 +75,11 @@ class AppointmentAdmin(admin.ModelAdmin):
             .select_related("patient__user", "doctor__user", "slot__schedule")
         )
 
+    def has_delete_permission(self, request, obj=None):
+        # Cancelled, never deleted: a delete left the slot reserved by nobody
+        # and took the medical notes with it (Paso 49). No bulk delete either.
+        return False
+
     @admin.display(description="ID")
     def short_id(self, obj):
         return str(obj.id)[:8]
